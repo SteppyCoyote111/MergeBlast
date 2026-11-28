@@ -5,6 +5,7 @@ public static class Art
 {
     public static Sprite Circle, Ball, Ring, Glow, Rounded, RoundedSmall, Pixel, Coin, Heart, Capsule, Bg, Shine, Star;
     public static Sprite Star5, Flame, Crown, Drips; // cannon emblems
+    public static Sprite Blade; // spinning saw for the blades skill
 
     public static readonly Color Navy = Hex("1B1640");
     public static readonly Color Ink = Hex("2A2160");
@@ -146,6 +147,15 @@ public static class Art
                 if (dx * dx + dy * dy < 1f) return true;
             }
             return false;
+        });
+        Blade = MakeSS(128, (x, y) =>
+        {
+            float r = Mathf.Sqrt(x * x + y * y);
+            if (r < 0.14f) return false;                                 // hub hole
+            float a = Mathf.Atan2(y, x) / (2f * Mathf.PI) + 0.5f;        // 0..1
+            float t = Mathf.Repeat(a * 4f, 1f);                          // 4 hooked teeth
+            float edge = 0.38f + 0.58f * Mathf.Pow(1f - t, 1.6f);
+            return r < edge;
         });
         Bg = MakeBg();
         Rounded = MakeRounded(96, 36);

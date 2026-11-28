@@ -10,6 +10,9 @@ public static class Meta
     // Stars: 1-3 per won battle (one per heart left), spent on cannon skins.
     public static int Stars;
     public static int Skin;
+    // skills bought with stars (wins give 1-3): 0 laser, 1 shield, 2 blades
+    public static readonly bool[] Skill = new bool[3];
+    public static readonly int[] SkillCost = { 2, 4, 6 };
     public static readonly bool[] Owned = { true, false, false, false };
 
     public struct SkinDef

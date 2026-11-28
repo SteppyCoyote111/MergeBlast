@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-public class Battle : MonoBehaviour
+public partial class Battle : MonoBehaviour
 {
     public static Battle I;
 
@@ -89,6 +89,7 @@ public class Battle : MonoBehaviour
         _cannon.SetParent(transform, false);
         _cannon.position = new Vector3(0, _ground, 0);
         ApplySkin();
+        BuildSkillFx();
     }
 
     public void ApplySkin()
@@ -146,6 +147,7 @@ public class Battle : MonoBehaviour
     public void Clear()
     {
         KillHeart();
+        StopSkills();
         foreach (var b in _balls) b.Destroy();
         _balls.Clear();
         foreach (var t in _bullets) { t.gameObject.SetActive(false); _bulletPool.Push(t); }
@@ -202,6 +204,7 @@ public class Battle : MonoBehaviour
         UpdateBullets(dt);
         UpdateBalls(dt);
         UpdateHeart(dt);
+        UpdateSkills(dt);
         if (Running) { Merges(); CannonHits(); CheckWin(); }
 
         if (_ending)
@@ -218,7 +221,7 @@ public class Battle : MonoBehaviour
         var p = Pointer.current;
         bool raw = AutoPlay || (p != null && p.press.isPressed);
         // a press that starts on the top HUD strip (pause button) never steers the cannon
-        if (raw && !_pressed && !_block && !AutoPlay && p.position.ReadValue().y > Screen.height * 0.86f) _block = true;
+        if (raw && !_pressed && !_block && !AutoPlay && (p.position.ReadValue().y > Screen.height * 0.86f || (UiHit != null && UiHit(p.position.ReadValue())))) _block = true;
         if (!raw) _block = false;
         bool down = raw && !_block;
         if (down)
@@ -233,7 +236,7 @@ public class Battle : MonoBehaviour
             _fireT += dt;
             float interval = 1f / FireRateNow;
             int guard = 0;
-            while (_fireT >= interval && guard++ < 4) { _fireT -= interval; Fire(); }
+            while (_fireT >= interval && guard++ < 4) { _fireT -= interval; if (!LaserOn) Fire(); }
         }
         else _fireT = Mathf.Min(_fireT, 1f / FireRateNow);
         _pressed = down;
@@ -322,6 +325,7 @@ public class Battle : MonoBehaviour
                     {
                         dead = true;
                         HitBall(b, dmg, p);
+                        ChargeSkills();
                         break;
                     }
                 }
@@ -565,7 +569,7 @@ public class Battle : MonoBehaviour
 
     void CannonHits()
     {
-        if (_invuln > 0 || GodMode) return;
+        if (_invuln > 0 || GodMode || ShieldOn) return;
         Vector2 cMin = new Vector2(_cannonX - 0.65f, _ground), cMax = new Vector2(_cannonX + 0.65f, _ground + 1.3f);
         foreach (var b in _balls)
         {
@@ -602,6 +606,7 @@ public class Battle : MonoBehaviour
         S.Time = _time;
         _ending = true;
         _turbo = 0;
+        StopSkills();
         _endT = win ? 0.9f : 1.2f;
         Game.TimeScaleTarget = 0.35f;
         Time.timeScale = 0.35f;

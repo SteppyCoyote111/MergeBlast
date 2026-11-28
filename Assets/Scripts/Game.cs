@@ -29,7 +29,12 @@ public class Game : MonoBehaviour
     // Skins shop (spend stars)
     CanvasGroup _skins;
     class SkinRow { public RectTransform Root; public Btn Btn; public Image Star, Frame, Bg; }
-    readonly SkinRow[] _skinRows = new SkinRow[4];
+    readonly SkinRow[] _skinRows = new SkinRow[3];
+
+    // HUD skill buttons (laser / shield are tapped, blades just show their cooldown)
+    class SkillBtn { public RectTransform Root; public CanvasGroup Group; public Image Fill, Ring, Glow; public int Kind; public bool WasReady; }
+    readonly SkillBtn[] _skillBtns = new SkillBtn[3];
+    static Color SkillColor(int k) => k == 0 ? Battle.LaserColor : k == 1 ? Battle.ShieldColor : Battle.BladeColor;
     bool _skinsOpen;
     int _shownTotal;
 
@@ -203,6 +208,124 @@ public class Game : MonoBehaviour
         _hint.rectTransform.anchorMin = _hint.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
         _bombHint = L.Bind(Txt(t, "", 52, Art.Hex("FFB15C"), new Vector2(0, 200), new Vector2(1000, 100)), "slow_hint");
         _bombHint.gameObject.SetActive(false);
+
+        // skill buttons sit on the dark ground strip under the cannon
+        _skillBtns[0] = MakeSkillBtn(t, 0, new Vector2(0, 0), new Vector2(100, 80), 136);
+        _skillBtns[2] = MakeSkillBtn(t, 2, new Vector2(0, 0), new Vector2(236, 76), 100);
+        _skillBtns[1] = MakeSkillBtn(t, 1, new Vector2(1, 0), new Vector2(-100, 80), 136);
+        Battle.UiHit = pos =>
+        {
+            if (_state != State.Battle) return false;
+            for (int k = 0; k < 2; k++)
+            {
+                var b = _skillBtns[k];
+                if (b != null && b.Root.gameObject.activeInHierarchy &&
+                    RectTransformUtility.RectangleContainsScreenPoint(b.Root, pos, _canvas.worldCamera)) return true;
+            }
+            return false;
+        };
+    }
+
+    SkillBtn MakeSkillBtn(Transform t, int kind, Vector2 anchor, Vector2 pos, float size)
+    {
+        var c = SkillColor(kind);
+        var r = Rect(t, "skill" + kind, anchor, anchor, pos, new Vector2(size, size));
+        var sb = new SkillBtn { Root = r, Kind = kind };
+        sb.Group = r.gameObject.AddComponent<CanvasGroup>();
+        sb.Glow = Img(r, "glow", Art.Glow, new Color(c.r, c.g, c.b, 0f), Vector2.zero, Vector2.one * size * 2.1f);
+        var bg = Img(r, "base", Art.Circle, new Color(0.08f, 0.05f, 0.22f, 0.75f), Vector2.zero, Vector2.one * size);
+        sb.Fill = Img(r, "fill", Art.Circle, new Color(c.r, c.g, c.b, 0.5f), Vector2.zero, Vector2.one * size);
+        sb.Fill.type = Image.Type.Filled; sb.Fill.fillMethod = Image.FillMethod.Radial360;
+        sb.Fill.fillOrigin = (int)Image.Origin360.Top; sb.Fill.fillClockwise = true;
+        // charge shows as a ring around the round picture
+        var art = SkillArt(kind, true);
+        float isz = size * 0.8f;
+        if (art) Img(r, "icon", art, Color.white, Vector2.zero, Vector2.one * isz);
+        else
+        {
+            Img(r, "iconBg", Art.Circle, Art.Hex("241670"), Vector2.zero, Vector2.one * isz);
+            SkillIcon(Center(r, "icon", Vector2.zero, Vector2.one * isz), kind, isz);
+        }
+        sb.Ring = Img(r, "ring", Art.Ring, c, Vector2.zero, Vector2.one * size);
+        if (kind < 2)
+        {
+            bg.raycastTarget = true;
+            var btn = bg.gameObject.AddComponent<UnityEngine.UI.Button>();
+            btn.transition = Selectable.Transition.None;
+            int k2 = kind;
+            btn.onClick.AddListener(() =>
+            {
+                bool ok = k2 == 0 ? _battle.TryLaser() : _battle.TryShield();
+                if (ok) Tween.Punch(r, 0.25f, 0.3f);
+                else { Tween.Punch(r, 0.08f, 0.2f); Sfx.I.Play(Sfx.I.Click, 0.4f, 0.7f); }
+            });
+        }
+        r.gameObject.SetActive(false);
+        return sb;
+    }
+
+    // painted icons cut from the user's reference (Resources/Art/skill_*.png); blades have none yet -> null
+    static Sprite SkillArt(int k, bool round)
+    {
+        if (k == 2) return null;
+        return Resources.Load<Sprite>("Art/skill_" + (k == 0 ? "laser" : "shield") + (round ? "_c" : ""));
+    }
+
+    // icon drawn from simple shapes; used on the HUD buttons and in the skills shop
+    static void SkillIcon(RectTransform r, int kind, float size)
+    {
+        var c = SkillColor(kind);
+        if (kind == 0)
+        {
+            Img(r, "g", Art.Glow, new Color(c.r, c.g, c.b, 0.8f), new Vector2(0, 4), new Vector2(size * 0.5f, size * 0.85f));
+            Img(r, "beam", Art.Pixel, c, new Vector2(0, 6), new Vector2(size * 0.17f, size * 0.62f));
+            Img(r, "core", Art.Pixel, Color.white, new Vector2(0, 6), new Vector2(size * 0.07f, size * 0.62f));
+            Img(r, "src", Art.Circle, Color.white, new Vector2(0, -size * 0.25f), Vector2.one * size * 0.2f);
+        }
+        else if (kind == 1)
+        {
+            Img(r, "g", Art.Glow, new Color(c.r, c.g, c.b, 0.6f), Vector2.zero, Vector2.one * size * 0.9f);
+            Img(r, "fill", Art.Circle, new Color(c.r, c.g, c.b, 0.45f), Vector2.zero, Vector2.one * size * 0.52f);
+            Img(r, "ring", Art.Ring, Color.white, Vector2.zero, Vector2.one * size * 0.56f);
+            Img(r, "dot", Art.Circle, Color.white, new Vector2(-size * 0.09f, size * 0.09f), Vector2.one * size * 0.1f);
+        }
+        else
+        {
+            Img(r, "g", Art.Glow, new Color(c.r, c.g, c.b, 0.6f), Vector2.zero, Vector2.one * size * 0.9f);
+            Img(r, "blade", Art.Blade, Art.Hex("E8FAFF"), Vector2.zero, Vector2.one * size * 0.62f).gameObject.AddComponent<Spin>();
+            Img(r, "hub", Art.Circle, c, Vector2.zero, Vector2.one * size * 0.16f);
+        }
+    }
+
+    void UpdateSkillBtns()
+    {
+        for (int k = 0; k < 3; k++)
+        {
+            var b = _skillBtns[k];
+            bool own = Meta.Skill[k];
+            if (b.Root.gameObject.activeSelf != own) b.Root.gameObject.SetActive(own);
+            if (!own) continue;
+            float charge = k == 0 ? _battle.LaserCharge : k == 1 ? _battle.ShieldCharge : _battle.BladeCharge;
+            bool on = k == 0 ? _battle.LaserOn : k == 1 && _battle.ShieldOn;
+            bool ready = k == 0 ? _battle.LaserReady : k == 1 && _battle.ShieldReady;
+            var c = SkillColor(k);
+            b.Fill.fillAmount = charge;
+            b.Fill.color = new Color(c.r, c.g, c.b, ready || on ? 0.9f : 0.45f);
+            b.Group.alpha = Mathf.MoveTowards(b.Group.alpha, ready || on ? 1f : 0.5f, Time.unscaledDeltaTime * 4f); // half-transparent until charged
+            float t = Time.unscaledTime;
+            b.Glow.color = new Color(c.r, c.g, c.b, ready ? 0.45f + 0.25f * Mathf.Sin(t * 8f) : on ? 0.35f : 0f);
+            b.Ring.color = ready ? Color.Lerp(c, Color.white, 0.5f + 0.5f * Mathf.Sin(t * 8f)) : c;
+            if (ready) b.Root.localScale = Vector3.one * (1f + 0.07f * Mathf.Sin(t * 8f));
+            else if (!on) b.Root.localScale = Vector3.Lerp(b.Root.localScale, Vector3.one, Time.unscaledDeltaTime * 10f);
+            if (ready && !b.WasReady)
+            {
+                Tween.Punch(b.Root, 0.3f, 0.35f);
+                Sparkles(_flyLayer.InverseTransformPoint(b.Root.position), c);
+                Sfx.I.Play(Sfx.I.Buy, 0.6f, 1.7f);
+                Haptics.Buzz(20);
+            }
+            b.WasReady = ready;
+        }
     }
 
     void BuildStart()
@@ -404,6 +527,7 @@ public class Game : MonoBehaviour
         foreach (var h in _hearts) { h.color = Color.white; h.rectTransform.localScale = Vector3.one; }
         _hint.gameObject.SetActive(true);
         _bombHint.gameObject.SetActive(false);
+        foreach (var sb in _skillBtns) { sb.WasReady = false; sb.Group.alpha = 0.5f; sb.Root.localScale = Vector3.one; }
         _battle.Begin();
         Show(_hud);
         Sfx.I.Play(Sfx.I.Whoosh, 0.8f);
@@ -447,6 +571,7 @@ public class Game : MonoBehaviour
                 _hint.alpha = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 5f);
                 if (_battle.Touched) _hint.gameObject.SetActive(false);
             }
+            UpdateSkillBtns();
             if (_vignette.color.a > 0) { var c = _vignette.color; c.a = Mathf.MoveTowards(c.a, 0, Time.unscaledDeltaTime * 0.8f); _vignette.color = c; }
         }
     }
@@ -561,22 +686,27 @@ public class Game : MonoBehaviour
         Vector2[] sp = { new Vector2(-400, 430), new Vector2(395, 380), new Vector2(-405, -350), new Vector2(400, -470), new Vector2(-330, 560) };
         foreach (var v in sp) Img(panel, "sparkle", Art.Star, new Color(0.85f, 0.8f, 1f, 0.55f), v, new Vector2(46, 46));
 
-        for (int i = 0; i < Meta.Skins.Length; i++)
+        for (int i = 0; i < 3; i++)
         {
             int idx = i;
-            var sk = Meta.Skins[i];
             var r = new SkinRow();
-            r.Root = Center(panel, "skin" + i, new Vector2(0, 330 - i * 185), new Vector2(800, 170));
-            r.Frame = Img(Rect(r.Root, "frame", Vector2.zero, Vector2.one, new Vector2(-8, -8), new Vector2(8, 8)), Art.Rounded, Art.Hex("FFD84A"), true);
+            r.Root = Center(panel, "skill" + i, new Vector2(0, 290 - i * 245), new Vector2(800, 220));
+            r.Frame = Img(Rect(r.Root, "frame", Vector2.zero, Vector2.one, new Vector2(-8, -8), new Vector2(8, 8)), Art.Rounded, SkillColor(i), true);
             r.Bg = Img(Rect(r.Root, "bg", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero), Art.Rounded, Art.Hex("4A31B8"), true);
-            // preview slot + tank drawn from the same blueprint as the battle cannon
-            var slot = Center(r.Root, "slot", new Vector2(-290, 0), new Vector2(190, 150));
-            Img(slot, Art.Rounded, Art.Hex("2A1C7A"), true);
-            var pv = Center(slot, "preview", new Vector2(0, 2), new Vector2(150, 150));
-            CannonArt.BuildUI(pv, sk, 84f);
-            L.Bind(Txt(r.Root, "", 50, Color.white, new Vector2(-40, 0), new Vector2(300, 90), true, TextAlignmentOptions.Left), "skin" + i);
-            r.Btn = Button(r.Root, "", Art.Hex("7A4BE8"), new Vector2(250, 0), new Vector2(260, 110), () => SkinAction(idx), 44);
-            r.Star = Img(r.Btn.Root.Find("body"), "star", Art.Star, Art.Hex("FFD84A"), new Vector2(-64, 0), new Vector2(62, 62));
+            var slot = Center(r.Root, "slot", new Vector2(-295, 0), new Vector2(180, 180));
+            var tile = SkillArt(i, false);
+            if (tile) Img(slot, tile, Color.white);
+            else
+            {
+                Img(slot, Art.Rounded, Art.Hex("2A1C7A"), true);
+                SkillIcon(Center(slot, "icon", Vector2.zero, new Vector2(180, 180)), i, 180);
+            }
+            L.Bind(Txt(r.Root, "", 50, Color.white, new Vector2(-35, 55), new Vector2(330, 70), true, TextAlignmentOptions.Left), "sk" + i);
+            var desc = L.Bind(Txt(r.Root, "", 30, new Color(1, 1, 1, 0.8f), new Vector2(-35, -32), new Vector2(330, 120), false, TextAlignmentOptions.TopLeft), "skd" + i);
+            desc.textWrappingMode = TextWrappingModes.Normal;
+            desc.fontSizeMin = 22;
+            r.Btn = Button(r.Root, "", Art.Hex("7A4BE8"), new Vector2(262, 0), new Vector2(240, 110), () => SkinAction(idx), 44);
+            r.Star = Img(r.Btn.Root.Find("body"), "star", Art.Star, Art.Hex("FFD84A"), new Vector2(-58, 0), new Vector2(62, 62));
             _skinRows[i] = r;
         }
         LBtn(panel, "close", Art.Green, new Vector2(0, -455), new Vector2(560, 130), () => ShowSkins(false), 64);
@@ -608,20 +738,20 @@ public class Game : MonoBehaviour
         {
             var r = _skinRows[i];
             if (r == null) continue;
-            bool own = Meta.Owned[i], sel = Meta.Skin == i;
+            bool own = Meta.Skill[i];
+            r.Frame.gameObject.SetActive(own);
+            r.Bg.color = own ? Art.Hex("5A3CD0") : Art.Hex("4A31B8");
             r.Star.gameObject.SetActive(!own);
             r.Btn.Label.rectTransform.offsetMin = new Vector2(own ? 0 : 60, 0);
-            r.Btn.Root.GetComponent<PressFx>().Pulse = false;
-            r.Frame.gameObject.SetActive(sel);
-            r.Bg.color = sel ? Art.Hex("5A3CD0") : Art.Hex("4A31B8");
-            if (sel) { r.Btn.SetColor(Art.Hex("2F7BFF")); r.Btn.Label.text = L.T("selected"); }
-            else if (own) { r.Btn.SetColor(Art.Green); r.Btn.Label.text = L.T("select"); }
+            var fx = r.Btn.Root.GetComponent<PressFx>();
+            fx.Pulse = false;
+            if (own) { r.Btn.SetColor(Art.Green); r.Btn.Label.text = L.T("owned"); }
             else
             {
-                bool can = Meta.Stars >= Meta.Skins[i].Cost;
+                bool can = Meta.Stars >= Meta.SkillCost[i];
                 r.Btn.SetColor(can ? Art.Hex("8A4BF0") : Art.Hex("5B4A9E"));
-                r.Btn.Label.text = Meta.Skins[i].Cost.ToString();
-                r.Btn.Root.GetComponent<PressFx>().Pulse = can;
+                r.Btn.Label.text = Meta.SkillCost[i].ToString();
+                fx.Pulse = can;
             }
         }
         if (_starText) _starText.text = Meta.Stars.ToString();
@@ -630,13 +760,8 @@ public class Game : MonoBehaviour
     void SkinAction(int i)
     {
         var r = _skinRows[i];
-        if (Meta.Owned[i])
-        {
-            if (Meta.Skin != i) { Meta.Skin = i; _battle.ApplySkin(); Tween.Punch(r.Root, 0.06f, 0.25f); }
-            RefreshSkins();
-            return;
-        }
-        int cost = Meta.Skins[i].Cost;
+        if (Meta.Skill[i]) { Tween.Punch(r.Root, 0.05f, 0.2f); return; }
+        int cost = Meta.SkillCost[i];
         if (Meta.Stars < cost)
         {
             var rt = r.Btn.Root; var p0 = rt.anchoredPosition;
@@ -645,14 +770,13 @@ public class Game : MonoBehaviour
             return;
         }
         Meta.Stars -= cost;
-        Meta.Owned[i] = true;
-        Meta.Skin = i;
-        _battle.ApplySkin();
+        Meta.Skill[i] = true;
         Sfx.I.Play(Sfx.I.Buy, 0.8f, 1.1f);
         Haptics.Buzz(30);
         Tween.Punch(r.Root, 0.1f, 0.3f);
         Tween.Punch(_starPill, 0.2f, 0.25f);
-        Sparkles(_flyLayer.InverseTransformPoint(r.Btn.Root.position), Art.Gold);
+        Sparkles(_flyLayer.InverseTransformPoint(r.Btn.Root.position), SkillColor(i));
+        Sparkles(_flyLayer.InverseTransformPoint(r.Root.Find("slot").position), Art.Gold);
         RefreshSkins();
     }
 
@@ -914,4 +1038,11 @@ public class Bob : MonoBehaviour
         var rt = (RectTransform)transform;
         rt.localScale = Vector3.one * (rt.localScale.x > 0.99f ? 1f + 0.025f * Mathf.Sin(_t * 3f) : rt.localScale.x);
     }
+}
+
+// spins a UI element (blade icon)
+public class Spin : MonoBehaviour
+{
+    public float Speed = -240f;
+    void Update() { transform.Rotate(0, 0, Speed * Time.unscaledDeltaTime); }
 }
