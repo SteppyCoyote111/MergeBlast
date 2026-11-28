@@ -13,12 +13,21 @@ public static class SkillCatalog
     static readonly bool[] OwnedFlags = new bool[Count];
 
     public static bool Owns(SkillId id) => OwnedFlags[(int)id];
+
+    internal static bool[] Snapshot() => (bool[])OwnedFlags.Clone();
+
+    internal static void Restore(bool[] saved)
+    {
+        for (int i = 0; i < Count; i++)
+            OwnedFlags[i] = saved != null && i < saved.Length && saved[i];
+    }
     public static int Price(SkillId id) => TestFree ? 0 : Costs[(int)id];
 
     public static bool TryBuy(SkillId id)
     {
         if (Owns(id) || !Progress.TrySpend(Price(id))) return false;
         OwnedFlags[(int)id] = true;
+        SaveSystem.Save();
         return true;
     }
 }

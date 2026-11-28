@@ -12,6 +12,7 @@ public class Game : MonoBehaviour
         Input.multiTouchEnabled = false;
         GameTime.Reset();
         Settings.Load();
+        SaveSystem.Load();
         Loc.Init();
         Sprites.Init();
 
@@ -31,7 +32,13 @@ public class Game : MonoBehaviour
 
     void Update() => _flow.Tick();
 
-    void OnApplicationPause(bool paused) => _flow?.OnApplicationPause(paused);
+    void OnApplicationPause(bool paused)
+    {
+        if (paused) SaveSystem.Save();
+        _flow?.OnApplicationPause(paused);
+    }
+
+    void OnApplicationQuit() => SaveSystem.Save();
 
     static void SetupCamera(Camera cam)
     {

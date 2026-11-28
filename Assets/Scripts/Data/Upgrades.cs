@@ -10,6 +10,14 @@ public static class Upgrades
     static readonly int[] Levels = new int[Count];
 
     public static int Level(int i) => Levels[i];
+
+    internal static int[] Snapshot() => (int[])Levels.Clone();
+
+    internal static void Restore(int[] saved)
+    {
+        for (int i = 0; i < Count; i++)
+            Levels[i] = saved != null && i < saved.Length ? Mathf.Max(0, saved[i]) : 0;
+    }
     public static int Cost(int i) => Mathf.RoundToInt(100f * Mathf.Pow(1.6f, Levels[i]) / 5f) * 5;
 
     public static float DamageValue => ValueAt(Damage, Levels[Damage]);
@@ -36,6 +44,7 @@ public static class Upgrades
     {
         if (!Progress.TrySpend(Cost(i))) return false;
         Levels[i]++;
+        SaveSystem.Save();
         return true;
     }
 }

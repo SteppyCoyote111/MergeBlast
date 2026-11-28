@@ -86,8 +86,8 @@ public class ResultsScreen : UiScreen
         if (_collecting) return;
         _collecting = true;
         _collect.Button.interactable = _retry.Button.interactable = false;
-        int reward = _amount, start = Progress.Coins;
-        Progress.AddCoins(reward);
+        // the reward is already credited (and saved) by GameFlow when the battle ended; this only animates it
+        int reward = _amount, start = Progress.Coins - reward;
         int end = Progress.Coins, pieces = Mathf.Clamp(reward / 5, 3, 14), arrived = 0;
         Vector2 from = _flyer.LocalOf(_rewardIcon);
         for (int i = 0; i < pieces; i++)

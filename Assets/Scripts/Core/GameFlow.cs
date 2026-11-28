@@ -91,9 +91,11 @@ public class GameFlow
     void OnBattleEnded(bool win)
     {
         _state = State.Results;
-        ShowWallet();
+        ShowWallet(); // shows the balance before the reward; COLLECT animates it up
         HideMainScreensExcept(_results);
         _results.Show(_battle.Stats, _battle.Progress, Progress.Battle);
+        // credit the reward right away so it is saved even if the app is closed on the results screen
+        Progress.AddCoins(_battle.Stats.Coins);
         if (win) Progress.CompleteBattle();
     }
 
