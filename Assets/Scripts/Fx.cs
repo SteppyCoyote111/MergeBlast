@@ -119,6 +119,7 @@ public class Fx : MonoBehaviour
 
     void Update()
     {
+        if (Game.Paused) { Time.timeScale = 0f; return; }
         // hit-stop
         if (_hitStop > 0f)
         {

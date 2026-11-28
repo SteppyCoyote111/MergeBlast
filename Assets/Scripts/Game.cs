@@ -2,23 +2,25 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using static UIKit;
 
-// Entry point: builds the world + all four screens from code and runs the loop
-// Start -> Battle(HUD) -> Results -> Meta -> Battle ...
+// Entry point: builds the world + all screens from code and runs the loop
+// Start -> Battle(HUD) -> Results -> Meta -> Battle ...   (+ Pause / Settings overlay)
 public class Game : MonoBehaviour
 {
     public static float TimeScaleTarget = 1f;
+    public static bool Paused;
     enum State { Start, Battle, Results, Meta }
     State _state;
 
     Battle _battle;
     Canvas _canvas;
     RectTransform _root, _flyLayer;
-    CanvasGroup _start, _hud, _results, _meta;
+    CanvasGroup _start, _hud, _results, _meta, _pause;
 
     // shared total-coins pill (start / results / meta)
     RectTransform _totalPill, _totalIcon;
@@ -48,10 +50,19 @@ public class Game : MonoBehaviour
     TextMeshProUGUI _metaBattle, _startBattle;
     Btn _fightBtn;
 
+    // Pause / settings
+    TextMeshProUGUI _pauseTitle, _pauseWarn;
+    RectTransform _pauseBg;
+    Btn _resumeBtn, _menuBtn, _musicBtn, _soundBtn, _ruBtn, _enBtn;
+    bool _pauseOpen, _pauseFromStart;
+    static readonly Color Off = new Color32(0x5B, 0x54, 0x80, 0xFF);
+
     void Awake()
     {
         Application.targetFrameRate = 60;
         Input.multiTouchEnabled = false;
+        Paused = false;
+        L.Init();
         Art.Init();
         UIKit.Outlined = Resources.Load<Material>("TextOutlined");
 
@@ -78,6 +89,7 @@ public class Game : MonoBehaviour
         _battle.OnEnd += OnBattleEnd;
 
         BuildUI();
+        L.Changed += OnSettingsChanged;
         _shownTotal = Meta.Coins;
         GoStart();
     }
@@ -116,6 +128,7 @@ public class Game : MonoBehaviour
 
         // total coins pill lives above screens
         _totalPill = CoinPill(_root, new Vector2(-180, -90), out _totalText, out _totalIcon);
+        _pause = Screen_("Pause"); BuildPause();
         _flyLayer = Stretch(_root, "Fly");
     }
 
@@ -128,6 +141,23 @@ public class Game : MonoBehaviour
         return g;
     }
 
+    // button whose label follows the language
+    static Btn LBtn(Transform p, string key, Color c, Vector2 pos, Vector2 size, System.Action a, float fs)
+    {
+        var b = Button(p, L.T(key), c, pos, size, a, fs);
+        L.Bind(b.Label, key);
+        return b;
+    }
+
+    // small square icon button anchored to a top corner
+    static Btn CornerBtn(Transform p, Vector2 anchor, Vector2 pos, System.Action a)
+    {
+        var b = Button(p, "", Art.Purple, Vector2.zero, new Vector2(112, 112), a);
+        b.Root.anchorMin = b.Root.anchorMax = anchor;
+        b.Root.anchoredPosition = pos;
+        return b;
+    }
+
     void BuildHud()
     {
         var t = _hud.transform;
@@ -137,9 +167,15 @@ public class Game : MonoBehaviour
             var h = Img(Rect(t, "heart", new Vector2(0, 1), new Vector2(0, 1), new Vector2(80 + i * 92, -90), new Vector2(84, 84)), Art.Heart, Art.Red);
             _hearts.Add(h);
         }
-        var pill = CoinPill(t, new Vector2(-180, -90), out _hudCoins, out _hudIcon);
+        CoinPill(t, new Vector2(-300, -90), out _hudCoins, out _hudIcon);
 
-        _hudBattle = Txt(t, "BATTLE 1", 40, new Color(1, 1, 1, 0.8f), Vector2.zero, new Vector2(600, 60));
+        // pause button (top-right)
+        var pb = CornerBtn(t, new Vector2(1, 1), new Vector2(-78, -90), () => SetPaused(true));
+        var body = pb.Root.Find("body");
+        Img(body, "bar", Art.Pixel, Color.white, new Vector2(-15, 4), new Vector2(20, 52));
+        Img(body, "bar", Art.Pixel, Color.white, new Vector2(15, 4), new Vector2(20, 52));
+
+        _hudBattle = Txt(t, "", 40, new Color(1, 1, 1, 0.8f), Vector2.zero, new Vector2(600, 60));
         var br = _hudBattle.rectTransform; br.anchorMin = br.anchorMax = new Vector2(0.5f, 1); br.anchoredPosition = new Vector2(0, -175);
 
         var bar = Rect(t, "bar", new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -225), new Vector2(900, 44));
@@ -150,24 +186,36 @@ public class Game : MonoBehaviour
         _barFill = Rect(inner, "fill", Vector2.zero, new Vector2(0, 1), Vector2.zero, Vector2.zero, new Vector2(0, 0.5f));
         _barFillImg = Img(_barFill, Art.RoundedSmall, Art.Green, true);
 
-        _hint = Txt(t, "HOLD & DRAG TO SHOOT", 58, Color.white, new Vector2(0, -300), new Vector2(1000, 100));
+        _hint = L.Bind(Txt(t, "", 58, Color.white, new Vector2(0, -300), new Vector2(1000, 100)), "hint");
         _hint.rectTransform.anchorMin = _hint.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        _bombHint = Txt(t, "MERGE INTO THE BOMB = BOOM!", 52, Art.Hex("FFB15C"), new Vector2(0, 200), new Vector2(1000, 100));
+        _bombHint = L.Bind(Txt(t, "", 52, Art.Hex("FFB15C"), new Vector2(0, 200), new Vector2(1000, 100)), "bomb_hint");
         _bombHint.gameObject.SetActive(false);
     }
 
     void BuildStart()
     {
         var t = _start.transform;
+        // settings gear (top-left)
+        var gb = CornerBtn(t, new Vector2(0, 1), new Vector2(78, -90), () => SetPaused(true));
+        var body = gb.Root.Find("body");
+        for (int k = 0; k < 8; k++)
+        {
+            float a = k * 45f * Mathf.Deg2Rad;
+            var tooth = Img(body, "tooth", Art.Pixel, Color.white, new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 27f + new Vector2(0, 4), new Vector2(18, 18));
+            tooth.rectTransform.localRotation = Quaternion.Euler(0, 0, k * 45f);
+        }
+        Img(body, "ring", Art.Circle, Color.white, new Vector2(0, 4), new Vector2(60, 60));
+        Img(body, "hole", Art.Circle, Art.Purple, new Vector2(0, 4), new Vector2(24, 24));
+
         var logo = Center(t, "logo", new Vector2(0, 480), new Vector2(1000, 420));
-        var l1 = Txt(logo, Rainbow("MERGE"), 190, Color.white, new Vector2(0, 90), new Vector2(1000, 220));
-        var l2 = Txt(logo, "BLAST", 210, Art.Gold, new Vector2(0, -100), new Vector2(1000, 240));
+        Txt(logo, Rainbow("MERGE"), 190, Color.white, new Vector2(0, 90), new Vector2(1000, 220));
+        Txt(logo, "BLAST", 210, Art.Gold, new Vector2(0, -100), new Vector2(1000, 240));
         logo.gameObject.AddComponent<Bob>();
-        Txt(t, "Equal numbers merge. Merged balls pay double.\nBreak them before they reach you!", 40, new Color(1, 1, 1, 0.85f), new Vector2(0, 160), new Vector2(1000, 140), false);
-        var play = Button(t, "PLAY", Art.Green, new Vector2(0, -380), new Vector2(620, 200), () => StartBattle(), 96);
+        L.Bind(Txt(t, "", 40, new Color(1, 1, 1, 0.85f), new Vector2(0, 160), new Vector2(1000, 140), false), "tagline");
+        var play = LBtn(t, "play", Art.Green, new Vector2(0, -380), new Vector2(620, 200), () => StartBattle(), 96);
         play.Root.GetComponent<PressFx>().Pulse = true;
-        Button(t, "UPGRADES", Art.Purple, new Vector2(0, -620), new Vector2(480, 130), GoMeta, 56);
-        _startBattle = Txt(t, "BATTLE 1", 44, new Color(1, 1, 1, 0.7f), new Vector2(0, -230), new Vector2(600, 70), false);
+        LBtn(t, "upgrades", Art.Purple, new Vector2(0, -620), new Vector2(480, 130), GoMeta, 56);
+        _startBattle = Txt(t, "", 44, new Color(1, 1, 1, 0.7f), new Vector2(0, -230), new Vector2(600, 70), false);
     }
 
     void BuildResults()
@@ -178,35 +226,38 @@ public class Game : MonoBehaviour
         Img(Rect(_resPanel, "sh", Vector2.zero, Vector2.one, new Vector2(0, -18), Vector2.zero), Art.Rounded, new Color(0, 0, 0, 0.35f), true);
         Img(_resPanel, Art.Rounded, Art.Hex("2E2470"), true);
 
-        _resTitleRt = Center(_resPanel, "title", new Vector2(0, 600), new Vector2(820, 200));
+        _resTitleRt = Center(_resPanel, "title", new Vector2(0, 535), new Vector2(820, 160));
         Img(_resTitleRt, Art.Rounded, Art.Green, true);
-        _resTitle = Txt(_resTitleRt, "VICTORY!", 110, Color.white, Vector2.zero, new Vector2(800, 200));
-        _resSub = Txt(_resPanel, "Battle 1 cleared", 44, new Color(1, 1, 1, 0.75f), new Vector2(0, 430), new Vector2(800, 70), false);
+        _resTitle = Txt(_resTitleRt, "", 100, Color.white, Vector2.zero, new Vector2(780, 150));
+        _resSub = Txt(_resPanel, "", 44, new Color(1, 1, 1, 0.75f), new Vector2(0, 405), new Vector2(800, 64), false);
 
-        string[] names = { "Balls popped", "Merges", "Bomb blasts", "Biggest ball" };
         for (int i = 0; i < 4; i++)
         {
             float y = 310 - i * 92;
             var row = Center(_resPanel, "row", new Vector2(0, y), new Vector2(780, 80));
             Img(row, Art.RoundedSmall, new Color(0, 0, 0, 0.2f), true);
-            Txt(row, names[i], 42, new Color(1, 1, 1, 0.85f), new Vector2(-150, 0), new Vector2(440, 70), false, TextAlignmentOptions.Left);
-            _resStats[i] = Txt(row, "0", 48, Color.white, new Vector2(250, 0), new Vector2(240, 70), true, TextAlignmentOptions.Right);
+            L.Bind(Txt(row, "", 42, new Color(1, 1, 1, 0.85f), new Vector2(-130, 0), new Vector2(480, 70), false, TextAlignmentOptions.Left), "stat" + i);
+            _resStats[i] = Txt(row, "0", 48, Color.white, new Vector2(270, 0), new Vector2(200, 70), true, TextAlignmentOptions.Right);
         }
 
         _resRewardIcon = Img(_resPanel, "rewardIcon", Art.Coin, Color.white, new Vector2(-150, -140), new Vector2(170, 170)).rectTransform;
         _resReward = Txt(_resPanel, "0", 130, Art.Gold, new Vector2(160, -140), new Vector2(400, 170), true, TextAlignmentOptions.Left);
-        _resBonus = Txt(_resPanel, "WIN BONUS +50%", 44, Art.Green, new Vector2(0, -265), new Vector2(800, 70));
+        _resBonus = L.Bind(Txt(_resPanel, "", 44, Art.Green, new Vector2(0, -265), new Vector2(800, 70)), "win_bonus");
 
-        _collectBtn = Button(_resPanel, "COLLECT", Art.Green, new Vector2(0, -390), new Vector2(640, 170), () => Collect(false), 80);
+        _collectBtn = LBtn(_resPanel, "collect", Art.Green, new Vector2(0, -390), new Vector2(640, 170), () => Collect(false), 80);
         _collectBtn.Root.GetComponent<PressFx>().Pulse = true;
-        _retryBtn = Button(_resPanel, "FIGHT AGAIN", Art.Blue, new Vector2(0, -545), new Vector2(520, 110), () => Collect(true), 50);
+        _retryBtn = LBtn(_resPanel, "again", Art.Blue, new Vector2(0, -545), new Vector2(520, 110), () => Collect(true), 50);
     }
 
     void BuildMeta()
     {
         var t = _meta.transform;
-        Img(Stretch(t, "dim"), Art.Pixel, new Color(0.08f, 0.05f, 0.2f, 0.82f)).raycastTarget = true;
-        var title = Txt(t, "UPGRADES", 120, Color.white, Vector2.zero, new Vector2(900, 160));
+        var dim = Img(Stretch(t, "dim"), Art.Pixel, new Color(0.08f, 0.05f, 0.2f, 0.82f));
+        dim.raycastTarget = true;
+        var back = dim.gameObject.AddComponent<UnityEngine.UI.Button>();
+        back.transition = Selectable.Transition.None;
+        back.onClick.AddListener(() => { if (_state != State.Meta) return; Sfx.I.Play(Sfx.I.Click, 0.6f); GoStart(); });
+        var title = L.Bind(Txt(t, "", 120, Color.white, Vector2.zero, new Vector2(900, 160)), "upgrades");
         title.rectTransform.anchorMin = title.rectTransform.anchorMax = new Vector2(0.5f, 1);
         title.rectTransform.anchoredPosition = new Vector2(0, -260);
 
@@ -216,23 +267,59 @@ public class Game : MonoBehaviour
             var c = new Card();
             c.Root = Center(t, "card" + i, new Vector2(0, 430 - i * 300), new Vector2(940, 260));
             Img(Rect(c.Root, "sh", Vector2.zero, Vector2.one, new Vector2(0, -14), Vector2.zero), Art.Rounded, new Color(0, 0, 0, 0.35f), true);
-            Img(c.Root, Art.Rounded, Art.Hex("2E2470"), true);
+            Img(c.Root, Art.Rounded, Art.Hex("2E2470"), true).raycastTarget = true;
             var iconBg = Img(c.Root, "iconBg", Art.Circle, Meta.Colors[i], new Vector2(-350, 0), new Vector2(170, 170));
             BuildIcon(iconBg.rectTransform, i);
-            Txt(c.Root, Meta.Names[i], 52, Color.white, new Vector2(-60, 62), new Vector2(380, 70), true, TextAlignmentOptions.Left);
-            Txt(c.Root, Meta.Descs[i], 32, new Color(1, 1, 1, 0.65f), new Vector2(-60, 10), new Vector2(380, 50), false, TextAlignmentOptions.Left);
-            c.Lvl = Txt(c.Root, "LV 1", 36, Meta.Colors[i], new Vector2(-60, -50), new Vector2(380, 50), true, TextAlignmentOptions.Left);
+            L.Bind(Txt(c.Root, "", 52, Color.white, new Vector2(-60, 62), new Vector2(380, 70), true, TextAlignmentOptions.Left), "up_name" + i);
+            L.Bind(Txt(c.Root, "", 32, new Color(1, 1, 1, 0.65f), new Vector2(-60, 10), new Vector2(380, 50), false, TextAlignmentOptions.Left), "up_desc" + i);
+            c.Lvl = Txt(c.Root, "", 36, Meta.Colors[i], new Vector2(-60, -50), new Vector2(380, 50), true, TextAlignmentOptions.Left);
             c.Val = Txt(c.Root, "", 40, Color.white, new Vector2(-60, -95), new Vector2(380, 50), false, TextAlignmentOptions.Left);
             c.Buy = Button(c.Root, "0", Art.Green, new Vector2(300, 0), new Vector2(270, 150), () => Buy(idx), 56);
-            var ci = Img(c.Buy.Root.Find("body"), "coin", Art.Coin, Color.white, new Vector2(-80, 0), new Vector2(64, 64));
+            Img(c.Buy.Root.Find("body"), "coin", Art.Coin, Color.white, new Vector2(-80, 0), new Vector2(64, 64));
             c.Buy.Label.rectTransform.offsetMin = new Vector2(60, 0);
             _cards[i] = c;
         }
 
-        _fightBtn = Button(t, "FIGHT!", Art.Red, new Vector2(0, -560), new Vector2(640, 190), () => StartBattle(), 96);
+        _fightBtn = LBtn(t, "fight", Art.Red, new Vector2(0, -560), new Vector2(640, 190), () => StartBattle(), 96);
         _fightBtn.Root.GetComponent<PressFx>().Pulse = true;
-        _metaBattle = Txt(t, "NEXT: BATTLE 2", 42, new Color(1, 1, 1, 0.75f), new Vector2(0, -720), new Vector2(900, 70), false);
+        _metaBattle = Txt(t, "", 42, new Color(1, 1, 1, 0.75f), new Vector2(0, -720), new Vector2(900, 70), false);
     }
+
+    void BuildPause()
+    {
+        var t = _pause.transform;
+        Img(Stretch(t, "dim"), Art.Pixel, new Color(0.05f, 0.02f, 0.15f, 0.78f)).raycastTarget = true;
+        var panel = Center(t, "panel", Vector2.zero, new Vector2(880, 1160));
+        // background is a top-pivoted child so it can shrink when the menu button is hidden
+        _pauseBg = Rect(panel, "bg", new Vector2(0, 1), new Vector2(1, 1), Vector2.zero, new Vector2(0, 1160), new Vector2(0.5f, 1));
+        Img(Rect(_pauseBg, "sh", Vector2.zero, Vector2.one, new Vector2(0, -18), Vector2.zero), Art.Rounded, new Color(0, 0, 0, 0.35f), true);
+        Img(Stretch(_pauseBg, "face"), Art.Rounded, Art.Hex("2E2470"), true);
+
+        var title = Center(panel, "title", new Vector2(0, 470), new Vector2(780, 150));
+        Img(title, Art.Rounded, Art.Blue, true);
+        _pauseTitle = Txt(title, "", 88, Color.white, Vector2.zero, new Vector2(740, 140));
+
+        _musicBtn = ToggleRow(panel, 290, "music", () => L.SetMusic(!L.MusicOn));
+        _soundBtn = ToggleRow(panel, 145, "sound", () => L.SetSound(!L.SoundOn));
+        var row = SettingRow(panel, 0, "language");
+        _ruBtn = Button(row, "РУС", Art.Green, new Vector2(130, 0), new Vector2(160, 96), () => L.SetLang(true), 44);
+        _enBtn = Button(row, "ENG", Art.Green, new Vector2(298, 0), new Vector2(160, 96), () => L.SetLang(false), 44);
+
+        _resumeBtn = Button(panel, "", Art.Green, new Vector2(0, -220), new Vector2(620, 160), () => SetPaused(false), 70);
+        _menuBtn = LBtn(panel, "main_menu", Art.Red, new Vector2(0, -390), new Vector2(560, 120), ExitToMenu, 50);
+        _pauseWarn = L.Bind(Txt(panel, "", 32, new Color(1, 1, 1, 0.6f), new Vector2(0, -500), new Vector2(800, 50), false), "menu_warn");
+    }
+
+    RectTransform SettingRow(RectTransform panel, float y, string key)
+    {
+        var row = Center(panel, "row_" + key, new Vector2(0, y), new Vector2(780, 120));
+        Img(row, Art.RoundedSmall, new Color(0, 0, 0, 0.2f), true);
+        L.Bind(Txt(row, "", 46, Color.white, new Vector2(-180, 0), new Vector2(360, 90), true, TextAlignmentOptions.Left), key);
+        return row;
+    }
+
+    Btn ToggleRow(RectTransform panel, float y, string key, System.Action toggle)
+        => Button(SettingRow(panel, y, key), "", Art.Green, new Vector2(255, 0), new Vector2(220, 96), toggle, 44);
 
     void BuildIcon(RectTransform parent, int i)
     {
@@ -280,7 +367,7 @@ public class Game : MonoBehaviour
     {
         _state = State.Start;
         _battle.Attract();
-        _startBattle.text = "BATTLE " + Meta.Battle;
+        _startBattle.text = L.F("battle", Meta.Battle);
         _totalPill.gameObject.SetActive(true);
         Show(_start);
     }
@@ -291,7 +378,7 @@ public class Game : MonoBehaviour
         _totalPill.gameObject.SetActive(false);
         _shownBattleCoins = 0; _hudCoins.text = "0";
         _shownProgress = _ghostProgress = 0;
-        _hudBattle.text = "BATTLE " + Meta.Battle;
+        _hudBattle.text = L.F("battle", Meta.Battle);
         foreach (var h in _hearts) { h.color = Art.Red; h.rectTransform.localScale = Vector3.one; }
         _hint.gameObject.SetActive(true);
         _bombHint.gameObject.SetActive(false);
@@ -300,18 +387,28 @@ public class Game : MonoBehaviour
         Sfx.I.Play(Sfx.I.Whoosh, 0.8f);
     }
 
+    string MetaNext() => L.F("next", Meta.Battle) + (Meta.Battle > 1 ? L.F("next_hp", Mathf.RoundToInt((Meta.HpScale - 1) * 100)) : "");
+
     void GoMeta()
     {
         _state = State.Meta;
         _battle.Attract();
         _totalPill.gameObject.SetActive(true);
-        _metaBattle.text = "NEXT: BATTLE " + Meta.Battle + (Meta.Battle > 1 ? "   (balls +" + Mathf.RoundToInt((Meta.HpScale - 1) * 100) + "% HP)" : "");
+        _metaBattle.text = MetaNext();
         RefreshCards(false);
         Show(_meta);
     }
 
     void Update()
     {
+        // Android back / Esc toggles pause
+        var kb = Keyboard.current;
+        if (kb != null && kb.escapeKey.wasPressedThisFrame)
+        {
+            if (_pauseOpen) SetPaused(false);
+            else if (_state == State.Battle) SetPaused(true);
+        }
+
         if (_state == State.Battle)
         {
             float p = _battle.Progress;
@@ -329,6 +426,80 @@ public class Game : MonoBehaviour
             }
             if (_vignette.color.a > 0) { var c = _vignette.color; c.a = Mathf.MoveTowards(c.a, 0, Time.unscaledDeltaTime * 0.8f); _vignette.color = c; }
         }
+    }
+
+    // phone went to background mid-battle -> come back paused
+    void OnApplicationPause(bool paused)
+    {
+        if (paused && !Application.isEditor && _state == State.Battle) SetPaused(true);
+    }
+
+    // ============================== PAUSE / SETTINGS ==============================
+
+    void SetPaused(bool open)
+    {
+        if (open)
+        {
+            if (_pauseOpen) return;
+            if (_state == State.Battle && !_battle.Running) return; // battle is already ending
+            _pauseOpen = true;
+            _pauseFromStart = _state != State.Battle;
+            if (!_pauseFromStart) { Paused = true; Time.timeScale = 0f; }
+            Sfx.I.Duck = true;
+            RefreshPause();
+            var g = _pause;
+            g.gameObject.SetActive(true);
+            g.alpha = 0; g.blocksRaycasts = g.interactable = true;
+            Tween.Fade(g, 1, 0.15f);
+            foreach (Transform c in g.transform) if (c.name != "dim") Tween.PopIn(c, 0.3f);
+        }
+        else
+        {
+            if (!_pauseOpen) return;
+            _pauseOpen = false;
+            var g = _pause;
+            g.blocksRaycasts = g.interactable = false;
+            Tween.Fade(g, 0, 0.12f, () => { if (!_pauseOpen) g.gameObject.SetActive(false); });
+            Sfx.I.Duck = false;
+            if (Paused) { Paused = false; Time.timeScale = TimeScaleTarget; _battle.ResetInput(); }
+        }
+    }
+
+    void ExitToMenu()
+    {
+        SetPaused(false);
+        TimeScaleTarget = 1f; Time.timeScale = 1f;
+        Fx.I.Clear();
+        GoStart();
+    }
+
+    void RefreshPause()
+    {
+        _pauseTitle.text = L.T(_pauseFromStart ? "settings" : "pause");
+        _resumeBtn.Label.text = L.T(_pauseFromStart ? "close" : "resume");
+        SetToggle(_musicBtn, L.MusicOn);
+        SetToggle(_soundBtn, L.SoundOn);
+        _ruBtn.SetColor(L.Ru ? Art.Green : Off);
+        _enBtn.SetColor(L.Ru ? Off : Art.Green);
+        _menuBtn.Root.gameObject.SetActive(!_pauseFromStart);
+        _pauseWarn.gameObject.SetActive(!_pauseFromStart);
+        _pauseBg.sizeDelta = new Vector2(0, _pauseFromStart ? 950 : 1160);
+    }
+
+    static void SetToggle(Btn b, bool on)
+    {
+        b.SetColor(on ? Art.Green : Off);
+        b.Label.text = L.T(on ? "on" : "off");
+    }
+
+    void OnSettingsChanged()
+    {
+        RefreshPause();
+        _hudBattle.text = L.F("battle", Meta.Battle);
+        _startBattle.text = L.F("battle", Meta.Battle);
+        _metaBattle.text = MetaNext();
+        RefreshCards(false);
+        Tween.Punch(_pause.transform.Find("panel"), 0.04f, 0.2f);
     }
 
     // ============================== HUD EVENTS ==============================
@@ -353,6 +524,11 @@ public class Game : MonoBehaviour
         {
             bool alive = i < n;
             var h = _hearts[i];
+            if (alive && h.color != Art.Red)
+            {
+                h.color = Art.Red;
+                Tween.Punch(h.rectTransform, 0.8f, 0.45f);
+            }
             if (!alive && h.color != Art.Hex("4A4270"))
             {
                 h.color = Art.Hex("4A4270");
@@ -405,14 +581,14 @@ public class Game : MonoBehaviour
     {
         _state = State.Results;
         var s = _battle.S;
-        _reward = win ? Mathf.RoundToInt(s.Coins * 1.5f) : s.Coins;
+        _reward = s.Coins; // no win bonus: reward = coins earned in battle
         _collecting = false;
         _collectBtn.Button.interactable = _retryBtn.Button.interactable = true;
 
-        _resTitle.text = win ? "VICTORY!" : "DEFEAT";
+        _resTitle.text = L.T(win ? "victory" : "defeat");
         _resTitleRt.GetComponent<Image>().color = win ? Art.Green : Art.Red;
-        _resSub.text = win ? "Battle " + Meta.Battle + " cleared in " + Mathf.RoundToInt(s.Time) + "s"
-                           : "Wave " + Mathf.RoundToInt(_battle.Progress * 100) + "% cleared - coins are yours!";
+        _resSub.text = win ? L.F("res_win", Meta.Battle, Mathf.RoundToInt(s.Time))
+                           : L.F("res_lose", Mathf.RoundToInt(_battle.Progress * 100));
         int[] vals = { s.Popped, s.Merges, s.Bombs, s.Biggest };
         for (int i = 0; i < 4; i++) _resStats[i].text = "0";
         _resReward.text = "0";
@@ -437,11 +613,8 @@ public class Game : MonoBehaviour
         }, Tween.OutCubic, () =>
         {
             Tween.Punch(_resRewardIcon, 0.3f, 0.3f);
-            if (!win) return;
-            _resBonus.gameObject.SetActive(true);
-            Tween.PopIn(_resBonus.transform, 0.35f);
-            Tween.Run(0.5f, k => _resReward.text = Mathf.RoundToInt(Mathf.Lerp(baseCoins, _reward, k)).ToString(), Tween.OutCubic,
-                () => { Tween.Punch(_resReward.transform, 0.35f, 0.3f); Sfx.I.Play(Sfx.I.Buy, 0.6f); }, 0.2f);
+            Tween.Punch(_resReward.transform, 0.35f, 0.3f);
+            Sfx.I.Play(Sfx.I.Buy, 0.6f);
         }, 0.85f);
     }
 
@@ -489,12 +662,12 @@ public class Game : MonoBehaviour
         {
             var c = _cards[i];
             int lvl = Meta.Level[i];
-            c.Lvl.text = "LV " + (lvl + 1);
+            c.Lvl.text = L.F("lv", lvl + 1);
             c.Val.text = Meta.Format(i, Meta.ValueAt(i, lvl)) + "  >  <color=#2ED47A>" + Meta.Format(i, Meta.ValueAt(i, lvl + 1)) + "</color>";
             int cost = Meta.Cost(i);
             c.Buy.Label.text = cost.ToString();
             bool can = Meta.Coins >= cost;
-            c.Buy.SetColor(can ? Art.Green : Art.Hex("5B5480"));
+            c.Buy.SetColor(can ? Art.Green : Off);
             c.Buy.Root.GetComponent<PressFx>().Pulse = can;
         }
     }

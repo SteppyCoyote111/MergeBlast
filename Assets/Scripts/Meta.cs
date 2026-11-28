@@ -7,8 +7,6 @@ public static class Meta
     public static int Battle = 1;
     public static readonly int[] Level = new int[3];
 
-    public static readonly string[] Names = { "DAMAGE", "FIRE RATE", "COIN MAGNET" };
-    public static readonly string[] Descs = { "Bullets hit harder", "More bullets per second", "More coins per ball" };
     public static readonly Color[] Colors = { Art.Hex("FF5E62"), Art.Hex("FFB627"), Art.Hex("37D6A0") };
 
     public static float Damage => 1f + 0.5f * Level[0];
@@ -25,7 +23,7 @@ public static class Meta
         }
     }
 
-    public static string Format(int i, float v) => i == 1 ? v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "/s" : "x" + v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    public static string Format(int i, float v) => i == 1 ? v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + L.T("per_sec") : "x" + v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     public static int Cost(int i) => Mathf.RoundToInt(100f * Mathf.Pow(1.6f, Level[i]) / 5f) * 5;
 

@@ -46,6 +46,7 @@ public static class UIKit
         t.text = text; t.fontSize = size; t.color = c; t.alignment = align;
         t.fontStyle = FontStyles.Bold;
         t.textWrappingMode = TextWrappingModes.NoWrap;
+        t.enableAutoSizing = true; t.fontSizeMax = size; t.fontSizeMin = size * 0.5f;
         t.raycastTarget = false;
         if (outline && Outlined) t.fontSharedMaterial = Outlined;
         return t;

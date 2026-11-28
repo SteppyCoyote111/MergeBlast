@@ -148,6 +148,7 @@ public class Battle : MonoBehaviour
 
     public void Clear()
     {
+        KillHeart();
         foreach (var b in _balls) b.Destroy();
         _balls.Clear();
         foreach (var t in _bullets) { t.gameObject.SetActive(false); _bulletPool.Push(t); }
@@ -194,6 +195,7 @@ public class Battle : MonoBehaviour
 
     void Update()
     {
+        if (Game.Paused) return;
         Bounds();
         float dt = Mathf.Min(Time.deltaTime, 1f / 30f);
         if (Running) { HandleInput(dt); SpawnTick(); _time += dt; }
@@ -202,6 +204,7 @@ public class Battle : MonoBehaviour
         UpdateCannon(dt);
         UpdateBullets(dt);
         UpdateBalls(dt);
+        UpdateHeart(dt);
         if (Running) { Merges(); Bombs(); CannonHits(); CheckWin(); }
 
         if (_ending)
@@ -214,7 +217,11 @@ public class Battle : MonoBehaviour
     void HandleInput(float dt)
     {
         var p = Pointer.current;
-        bool down = AutoPlay || (p != null && p.press.isPressed);
+        bool raw = AutoPlay || (p != null && p.press.isPressed);
+        // a press that starts on the top HUD strip (pause button) never steers the cannon
+        if (raw && !_pressed && !_block && !AutoPlay && p.position.ReadValue().y > Screen.height * 0.86f) _block = true;
+        if (!raw) _block = false;
+        bool down = raw && !_block;
         if (down)
         {
             float wx = AutoPlay ? AutoTarget() : _cam.ScreenToWorldPoint(p.position.ReadValue()).x;
@@ -232,6 +239,9 @@ public class Battle : MonoBehaviour
         else _fireT = Mathf.Min(_fireT, 1f / Meta.FireRate);
         _pressed = down;
     }
+
+    bool _block;
+    public void ResetInput() { _pressed = false; _block = true; }
 
     public static bool AutoPlay; // debug: lets the editor test battles hands-free
     float AutoTarget()
@@ -334,6 +344,7 @@ public class Battle : MonoBehaviour
         var c = Art.ForValue(b.Value);
         S.Popped++;
         AddCoins(b.Value * b.Mult * Meta.CoinMult / CoinDiv, b.Pos);
+        if (Running && Hearts < 3 && _heart == null && UnityEngine.Random.value < HeartChance) DropHeart(b.Pos);
         Fx.I.Burst(b.Pos, c, 8 + Art.Log2(b.Value) * 2, 7f + b.R * 3f, 0.25f + b.R * 0.15f, 0.6f);
         Fx.I.Ring(b.Pos, c, b.R * 2.2f);
         Fx.I.Flash(b.Pos, Color.white, b.R * 3f, 0.15f);
@@ -359,10 +370,22 @@ public class Battle : MonoBehaviour
             var w = Wave[_spawnIdx++];
             bool bomb = w.v < 0;
             float r = bomb ? 0.75f : Ball.RadiusFor(w.v);
-            // enter from a side, like Ball Blast, below the HUD
-            float side = (_spawnIdx % 2 == 0) ? -1f : 1f;
-            var b = Spawn(bomb ? 0 : w.v, new Vector2(side * (_halfW + r), _top - UnityEngine.Random.Range(4.5f, 6.5f)), new Vector2(-side * UnityEngine.Random.Range(1.8f, 2.4f), 1.5f), bomb);
-            b.Entering = true;
+            // drop in from the hidden zone above the screen:
+            // every 3rd ball falls from the middle, the rest arc in from the left/right corners
+            float x, vx;
+            float edge = _halfW - r - 0.2f;
+            if (_spawnIdx % 3 == 0)
+            {
+                x = UnityEngine.Random.Range(-1.8f, 1.8f);
+                vx = (x < 0 ? 1f : -1f) * UnityEngine.Random.Range(0.8f, 1.4f);
+            }
+            else
+            {
+                float side = (_spawnIdx % 2 == 0) ? -1f : 1f;
+                x = side * UnityEngine.Random.Range(edge - 1.2f, edge);
+                vx = -side * UnityEngine.Random.Range(1.8f, 2.6f);
+            }
+            var b = Spawn(bomb ? 0 : w.v, new Vector2(x, _top + r + 0.3f), new Vector2(vx, -1f), bomb);
             if (bomb && !_bombSeen) { _bombSeen = true; OnFirstBomb?.Invoke(); }
         }
     }
@@ -409,7 +432,7 @@ public class Battle : MonoBehaviour
 
                 Vector2 pos = (a.Pos + b.Pos) * 0.5f;
                 Vector2 vel = (a.Vel + b.Vel) * 0.5f;
-                int mult = Mathf.Max(a.Mult, b.Mult) * 2;
+                int mult = 1; // merging no longer multiplies coins
                 b.Alive = false; b.Destroy();
                 a.SetValue(a.Value * 2, Meta.HpScale);
                 a.Mult = mult; a.RefreshMult();
@@ -422,7 +445,7 @@ public class Battle : MonoBehaviour
                 Fx.I.Ring(pos, Art.Gold, a.R * 3.2f, 0.45f);
                 Fx.I.Burst(pos, Art.Gold, 14, 8f, 0.25f, 0.7f, Art.Star, 4f);
                 Fx.I.Flash(pos, c, a.R * 4f, 0.3f);
-                Fx.I.Text(pos + Vector2.up * (a.R + 0.3f), "MERGE! x" + mult, Art.Gold, 1.1f);
+                Fx.I.Text(pos + Vector2.up * (a.R + 0.3f), L.T("fx_merge"), Art.Gold, 1.1f);
                 Fx.I.Shake(0.2f);
                 Fx.I.HitStop(0.06f);
                 Sfx.I.Play(Sfx.I.Merge, 0.8f, 0.8f + Art.Log2(a.Value) * 0.06f);
@@ -477,7 +500,7 @@ public class Battle : MonoBehaviour
         Fx.I.Flash(c, Art.Hex("FFD27A"), R * 3f, 0.4f);
         Fx.I.Burst(c, Art.Hex("FF8A3D"), 30, 14f, 0.45f, 0.9f);
         Fx.I.Burst(c, Art.Hex("34324A"), 12, 9f, 0.35f, 0.9f);
-        Fx.I.Text(c + Vector2.up * 1.2f, killed > 0 ? "BOOM! x2 COINS" : "BOOM!", Art.Hex("FF8A3D"), 1.4f, 1.2f);
+        Fx.I.Text(c + Vector2.up * 1.2f, L.T(killed > 0 ? "fx_boom2" : "fx_boom"), Art.Hex("FF8A3D"), 1.4f, 1.2f);
         Fx.I.Shake(0.6f);
         Fx.I.HitStop(0.12f);
         Sfx.I.Play(Sfx.I.Boom, 1f, 1f);
@@ -486,6 +509,71 @@ public class Battle : MonoBehaviour
     }
 
     public static bool GodMode; // debug
+    // ---------------- heart drop (rare extra life) ----------------
+
+    public static float HeartChance = 0.03f; // per broken ball, only while the player is hurt
+    Transform _heart;
+    Vector2 _heartPos, _heartVel;
+    float _heartLife;
+
+    void DropHeart(Vector2 pos)
+    {
+        var sr = Art.SR("heartDrop", Art.Heart, Art.Red, 46, transform);
+        var g = Art.SR("glow", Art.Glow, new Color(1f, 0.3f, 0.45f, 0.55f), 45, sr.transform);
+        g.transform.localScale = Vector3.one * 2.4f;
+        _heart = sr.transform;
+        _heartPos = pos;
+        _heartVel = new Vector2(UnityEngine.Random.Range(-1.5f, 1.5f), 6f);
+        _heartLife = 6f;
+        _heart.position = pos;
+        Fx.I.Flash(pos, new Color(1f, 0.4f, 0.5f), 2.2f, 0.2f);
+        Sfx.I.Play(Sfx.I.Merge, 0.6f, 1.5f);
+    }
+
+    void KillHeart()
+    {
+        if (_heart != null) Destroy(_heart.gameObject);
+        _heart = null;
+    }
+
+    void UpdateHeart(float dt)
+    {
+        if (_heart == null) return;
+        _heartVel.y -= G * 0.5f * dt;
+        _heartPos += _heartVel * dt;
+        float floor = _ground + 0.45f;
+        if (_heartPos.y < floor)
+        {
+            _heartPos.y = floor;
+            _heartVel.y = _heartVel.y < -1.5f ? -_heartVel.y * 0.45f : 0f;
+            _heartVel.x *= 0.6f;
+        }
+        float wall = _halfW - 0.5f;
+        if (Mathf.Abs(_heartPos.x) > wall) { _heartPos.x = Mathf.Sign(_heartPos.x) * wall; _heartVel.x = -_heartVel.x; }
+        _heartLife -= dt;
+
+        bool visible = _heartLife > 1.5f || Mathf.Repeat(_heartLife, 0.2f) > 0.1f; // blink before vanishing
+        float pulse = 1f + 0.12f * Mathf.Sin(Time.time * 10f);
+        _heart.position = _heartPos;
+        _heart.localScale = Vector3.one * (visible ? 0.9f * pulse : 0f);
+
+        if (Running && Mathf.Abs(_heartPos.x - _cannonX) < 1f && _heartPos.y < _ground + 1.7f)
+        {
+            Hearts = Mathf.Min(3, Hearts + 1);
+            OnHearts?.Invoke(Hearts);
+            Fx.I.Burst(_heartPos, Art.Red, 16, 7f, 0.25f);
+            Fx.I.Ring(_heartPos, Art.Red, 1.8f);
+            Fx.I.Text(_heartPos + Vector2.up * 1.1f, L.T("fx_heart"), Art.Red, 1.2f);
+            Sfx.I.Play(Sfx.I.Buy, 0.9f, 1.25f);
+            KillHeart();
+        }
+        else if (_heartLife <= 0f)
+        {
+            Fx.I.Burst(_heartPos, Art.Red, 6, 3f, 0.15f);
+            KillHeart();
+        }
+    }
+
     void CannonHits()
     {
         if (_invuln > 0 || GodMode) return;
