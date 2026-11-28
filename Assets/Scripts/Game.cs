@@ -240,7 +240,11 @@ public class Game : MonoBehaviour
         // charge shows as a ring around the round picture
         var art = SkillArt(kind, true);
         float isz = size * 0.8f;
-        if (art) Img(r, "icon", art, Color.white, Vector2.zero, Vector2.one * isz);
+        if (art)
+        {
+            var ic = Img(r, "icon", art, Color.white, Vector2.zero, Vector2.one * isz);
+            if (kind == 2) ic.gameObject.AddComponent<Spin>().Speed = -90f; // the saw slowly turns while it recharges
+        }
         else
         {
             Img(r, "iconBg", Art.Circle, Art.Hex("241670"), Vector2.zero, Vector2.one * isz);
@@ -264,11 +268,10 @@ public class Game : MonoBehaviour
         return sb;
     }
 
-    // painted icons cut from the user's reference (Resources/Art/skill_*.png); blades have none yet -> null
+    // painted icons cut from the user's reference images (Resources/Art/skill_*.png)
     static Sprite SkillArt(int k, bool round)
     {
-        if (k == 2) return null;
-        return Resources.Load<Sprite>("Art/skill_" + (k == 0 ? "laser" : "shield") + (round ? "_c" : ""));
+        return Resources.Load<Sprite>("Art/skill_" + (k == 0 ? "laser" : k == 1 ? "shield" : "blades") + (round ? "_c" : ""));
     }
 
     // icon drawn from simple shapes; used on the HUD buttons and in the skills shop

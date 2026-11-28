@@ -157,6 +157,8 @@ public static class Art
             float edge = 0.38f + 0.58f * Mathf.Pow(1f - t, 1.6f);
             return r < edge;
         });
+        var bladeArt = Resources.Load<Sprite>("Art/blade_world"); // painted saw from the user's image
+        if (bladeArt) Blade = bladeArt;
         Bg = MakeBg();
         Rounded = MakeRounded(96, 36);
         RoundedSmall = MakeRounded(48, 16);

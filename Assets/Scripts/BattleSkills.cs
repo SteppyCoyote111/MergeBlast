@@ -12,7 +12,7 @@ public partial class Battle
     const float LaserDps = 45f;          // x Meta.Damage per second to every ball in the beam (bullets: ~10/s)
     const float LaserHalfW = 0.28f;
     const float ShieldR = 1.45f;
-    const float BladeSpeed = 12f, BladeR = 0.36f;
+    const float BladeSpeed = 12f, BladeR = 0.42f;
     const int BladePierce = 3;
 
     // set by the HUD: a press that starts on a skill button never steers the cannon
@@ -229,12 +229,10 @@ public partial class Battle
         for (int k = -1; k <= 1; k++)
         {
             float a = k * 22f * Mathf.Deg2Rad;
-            var sr = Art.SR("blade", Art.Blade, Art.Hex("E8FAFF"), 58, transform);
-            var g = Art.SR("glow", Art.Glow, new Color(BladeColor.r, BladeColor.g, BladeColor.b, 0.55f), 57, sr.transform);
-            g.transform.localScale = Vector3.one * 2.2f;
-            var core = Art.SR("hub", Art.Circle, BladeColor, 59, sr.transform);
-            core.transform.localScale = Vector3.one * 0.3f;
-            sr.transform.localScale = Vector3.one * 0.85f;
+            var sr = Art.SR("blade", Art.Blade, Color.white, 58, transform);
+            var g = Art.SR("glow", Art.Glow, new Color(0.25f, 0.6f, 1f, 0.45f), 57, sr.transform);
+            g.transform.localScale = Vector3.one * 1.6f;
+            sr.transform.localScale = Vector3.one * 1.15f;
             var bl = new BladeObj { T = sr.transform, Pos = m, Vel = new Vector2(Mathf.Sin(a), Mathf.Cos(a)) * BladeSpeed, Left = BladePierce };
             sr.transform.position = m;
             _blades.Add(bl);
