@@ -2,12 +2,12 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Skills bought with stars on the skills screen:
-//  0 LASER  - charge by 100 bullet hits, tap the HUD button: a beam cuts through every ball above the cannon
-//  1 SHIELD - charge by 60 hits, tap: a blue dome for a few seconds, balls bounce off and no lives are lost
-//  2 BLADES - passive: every few seconds three spinning saws fly out and split the balls they touch
+//  0 LASER  - charges by 100 bullet hits and fires by itself: a beam cuts through every ball above the cannon
+//  2 BLADES - every few seconds three spinning saws fly out and split the balls they touch
+// The SHIELD is no longer a skill: it drops from broken balls (see BattlePickups.cs) and is activated on pickup.
 public partial class Battle
 {
-    public const int LaserHits = 100, ShieldHits = 60;
+    public const int LaserHits = 100;
     public const float LaserTime = 2.5f, ShieldTime = 6f, BladeEvery = 7f;
     const float LaserDps = 45f;          // x Meta.Damage per second to every ball in the beam (bullets: ~10/s)
     const float LaserHalfW = 0.28f;
@@ -23,14 +23,12 @@ public partial class Battle
     public static readonly Color BladeColor = Art.Hex("7FF0FF");
 
     public float LaserCharge => LaserOn ? _laserT / LaserTime : Mathf.Clamp01(_laserHits / (float)LaserHits);
-    public float ShieldCharge => ShieldOn ? _shieldT / ShieldTime : Mathf.Clamp01(_shieldHits / (float)ShieldHits);
     public float BladeCharge => 1f - Mathf.Clamp01(_bladeT / BladeEvery);
     public bool LaserReady => _laserHits >= LaserHits && !LaserOn;
-    public bool ShieldReady => _shieldHits >= ShieldHits && !ShieldOn;
     public bool LaserOn => _laserT > 0;
     public bool ShieldOn => _shieldT > 0;
 
-    int _laserHits, _shieldHits;
+    int _laserHits;
     float _laserT, _shieldT, _bladeT = 3f, _laserFx, _laserHum, _shieldHit;
     Transform _laser, _shield;
     SpriteRenderer _lGlow, _lBeam, _lCore, _lFlare, _sGlow, _sFill, _sRing, _sRing2;
@@ -61,7 +59,7 @@ public partial class Battle
 
     void StopSkills()
     {
-        _laserT = 0; _shieldT = 0; _laserHits = 0; _shieldHits = 0; _bladeT = 3f;
+        _laserT = 0; _shieldT = 0; _laserHits = 0; _bladeT = 3f;
         if (_laser) { _laser.gameObject.SetActive(false); _lFlare.gameObject.SetActive(false); }
         if (_shield) _shield.gameObject.SetActive(false);
         foreach (var bl in _blades) if (bl.T) Destroy(bl.T.gameObject);
@@ -71,7 +69,6 @@ public partial class Battle
     void ChargeSkills()
     {
         if (Meta.Skill[0] && !LaserOn) _laserHits = Mathf.Min(LaserHits, _laserHits + 1);
-        if (Meta.Skill[1] && !ShieldOn) _shieldHits = Mathf.Min(ShieldHits, _shieldHits + 1);
     }
 
     Vector2 Muzzle => new Vector2(_cannonX, _ground + CannonArt.MuzzleY);
@@ -156,10 +153,10 @@ public partial class Battle
 
     // ---------------- shield ----------------
 
-    public bool TryShield()
+    // called when the player catches a shield drop
+    public void ActivateShield()
     {
-        if (!Running || !Meta.Skill[1] || !ShieldReady) return false;
-        _shieldHits = 0;
+        if (!Running) return;
         _shieldT = ShieldTime;
         _shield.gameObject.SetActive(true);
         var c = new Vector2(_cannonX, _ground + 0.75f);
@@ -170,7 +167,6 @@ public partial class Battle
         Sfx.I.Play(Sfx.I.Whoosh, 0.9f, 0.8f);
         Sfx.I.Play(Sfx.I.Merge, 0.6f, 1.4f);
         Haptics.Buzz(35);
-        return true;
     }
 
     void UpdateShield(float dt)
@@ -290,7 +286,7 @@ public partial class Battle
     void UpdateSkills(float dt)
     {
         if (!Running) return;
-        if (AutoPlay) { TryLaser(); TryShield(); }
+        if (Meta.Skill[0] && LaserReady) TryLaser(); // the laser fires by itself once charged
         UpdateLaser(dt);
         UpdateShield(dt);
         UpdateBlades(dt);

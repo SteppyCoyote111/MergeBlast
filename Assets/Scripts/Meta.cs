@@ -10,9 +10,14 @@ public static class Meta
     // Stars: 1-3 per won battle (one per heart left), spent on cannon skins.
     public static int Stars;
     public static int Skin;
-    // skills bought with stars (wins give 1-3): 0 laser, 1 shield, 2 blades
+    // skills bought with coins on the skills screen: 0 laser, 2 blades (slot 1 was the shield, now a battle drop)
+    // a battle-1 win pays ~180 coins, so the laser takes ~1 win and the blades ~2 wins (competing with upgrades)
     public static readonly bool[] Skill = new bool[3];
-    public static readonly int[] SkillCost = { 2, 4, 6 };
+    public static readonly int[] SkillCost = { 200, 0, 350 };
+    public static readonly int[] SkillSlots = { 0, 2 };
+    // TEST: set true to make skills free for device testing
+    public static bool TestFreeSkills = false;
+    public static int SkillPrice(int i) => TestFreeSkills ? 0 : SkillCost[i];
     public static readonly bool[] Owned = { true, false, false, false };
 
     public struct SkinDef

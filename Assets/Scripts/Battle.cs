@@ -146,7 +146,7 @@ public partial class Battle : MonoBehaviour
 
     public void Clear()
     {
-        KillHeart();
+        ClearPickups();
         StopSkills();
         foreach (var b in _balls) b.Destroy();
         _balls.Clear();
@@ -203,7 +203,7 @@ public partial class Battle : MonoBehaviour
         UpdateCannon(dt);
         UpdateBullets(dt);
         UpdateBalls(dt);
-        UpdateHeart(dt);
+        UpdatePickups(dt);
         UpdateSkills(dt);
         if (Running) { Merges(); CannonHits(); CheckWin(); }
 
@@ -351,7 +351,7 @@ public partial class Battle : MonoBehaviour
         var c = b.IsSlow ? Ball.SlowColor : Art.ForValue(b.Value);
         S.Popped++;
         AddCoins(b.Value * Meta.CoinMult / CoinDiv, b.Pos);
-        if (Running && Hearts < 3 && _heart == null && UnityEngine.Random.value < HeartChance) DropHeart(b.Pos);
+        if (Running) TryDrop(b.Pos);
         Fx.I.Burst(b.Pos, c, 8 + Art.Log2(b.Value) * 2, 7f + b.R * 3f, 0.25f + b.R * 0.15f, 0.6f);
         Fx.I.Ring(b.Pos, c, b.R * 2.2f);
         Fx.I.Flash(b.Pos, Color.white, b.R * 3f, 0.15f);
@@ -500,72 +500,6 @@ public partial class Battle : MonoBehaviour
     }
 
     public static bool GodMode; // debug
-
-    // ---------------- heart drop (rare extra life) ----------------
-
-    public static float HeartChance = 0.03f; // per broken ball, only while the player is hurt
-    Transform _heart;
-    Vector2 _heartPos, _heartVel;
-    float _heartLife;
-
-    void DropHeart(Vector2 pos)
-    {
-        var sr = Art.SR("heartDrop", Art.Heart, Color.white, 46, transform);
-        var g = Art.SR("glow", Art.Glow, new Color(1f, 0.3f, 0.45f, 0.55f), 45, sr.transform);
-        g.transform.localScale = Vector3.one * 2.4f;
-        _heart = sr.transform;
-        _heartPos = pos;
-        _heartVel = new Vector2(UnityEngine.Random.Range(-1.5f, 1.5f), 6f);
-        _heartLife = 6f;
-        _heart.position = pos;
-        Fx.I.Flash(pos, new Color(1f, 0.4f, 0.5f), 2.2f, 0.2f);
-        Sfx.I.Play(Sfx.I.Merge, 0.6f, 1.5f);
-    }
-
-    void KillHeart()
-    {
-        if (_heart != null) Destroy(_heart.gameObject);
-        _heart = null;
-    }
-
-    void UpdateHeart(float dt)
-    {
-        if (_heart == null) return;
-        _heartVel.y -= G * 0.5f * dt;
-        _heartPos += _heartVel * dt;
-        float floor = _ground + 0.45f;
-        if (_heartPos.y < floor)
-        {
-            _heartPos.y = floor;
-            _heartVel.y = _heartVel.y < -1.5f ? -_heartVel.y * 0.45f : 0f;
-            _heartVel.x *= 0.6f;
-        }
-        float wall = _halfW - 0.5f;
-        if (Mathf.Abs(_heartPos.x) > wall) { _heartPos.x = Mathf.Sign(_heartPos.x) * wall; _heartVel.x = -_heartVel.x; }
-        _heartLife -= dt;
-
-        bool visible = _heartLife > 1.5f || Mathf.Repeat(_heartLife, 0.2f) > 0.1f; // blink before vanishing
-        float pulse = 1f + 0.12f * Mathf.Sin(Time.time * 10f);
-        _heart.position = _heartPos;
-        _heart.localScale = Vector3.one * (visible ? 0.9f * pulse : 0f);
-
-        if (Running && Mathf.Abs(_heartPos.x - _cannonX) < 1f && _heartPos.y < _ground + 1.7f)
-        {
-            Hearts = Mathf.Min(3, Hearts + 1);
-            OnHearts?.Invoke(Hearts);
-            Fx.I.Burst(_heartPos, Art.Red, 16, 7f, 0.25f);
-            Fx.I.Ring(_heartPos, Art.Red, 1.8f);
-            Fx.I.Text(_heartPos + Vector2.up * 1.1f, L.T("fx_heart"), Art.Red, 1.2f);
-            Sfx.I.Play(Sfx.I.Buy, 0.9f, 1.25f);
-            Haptics.Buzz(30);
-            KillHeart();
-        }
-        else if (_heartLife <= 0f)
-        {
-            Fx.I.Burst(_heartPos, Art.Red, 6, 3f, 0.15f);
-            KillHeart();
-        }
-    }
 
     void CannonHits()
     {
