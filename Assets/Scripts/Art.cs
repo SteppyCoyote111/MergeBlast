@@ -4,6 +4,7 @@ using UnityEngine;
 public static class Art
 {
     public static Sprite Circle, Ball, Ring, Glow, Rounded, RoundedSmall, Pixel, Coin, Heart, Capsule, Bg, Shine, Star;
+    public static Sprite Star5, Flame, Crown, Drips; // cannon emblems
 
     public static readonly Color Navy = Hex("1B1640");
     public static readonly Color Ink = Hex("2A2160");
@@ -107,9 +108,78 @@ public static class Art
             float a = Mathf.Clamp01(-d * 64f);
             return new Color(1, 1, 1, a);
         }, 128);
+        // glossy heart cut out of the reference art (Resources/Art/heart.png); procedural one is the fallback
+        var heartArt = Resources.Load<Sprite>("Art/heart");
+        if (heartArt) Heart = heartArt;
+        Star5 = MakeSS(128, (x, y) => SdStar5(x, y + 0.05f, 0.84f, 0.45f) - 0.07f < 0f);
+        Flame = MakeSS(128, (x, y) =>
+        {
+            if (y < -0.35f) return x * x + (y + 0.35f) * (y + 0.35f) < 0.55f * 0.55f;
+            float t = (y + 0.35f) / 1.25f;
+            if (t > 1f) return false;
+            float xs = x - 0.2f * t * t;                       // tip leans right
+            float w = 0.55f * Mathf.Pow(1f - t, 0.9f) * (1f + 0.12f * Mathf.Sin(t * 10f));
+            return Mathf.Abs(xs) < w;
+        });
+        Crown = MakeSS(128, (x, y) =>
+        {
+            if (y > -0.6f && y < -0.12f && Mathf.Abs(x) < 0.78f) return true; // band
+            float[] cx = { -0.58f, 0f, 0.58f }, top = { 0.42f, 0.62f, 0.42f };
+            for (int i = 0; i < 3; i++)
+            {
+                float t = (y + 0.15f) / (top[i] + 0.15f);
+                if (t >= 0f && t <= 1f && Mathf.Abs(x - cx[i]) < 0.3f * (1f - t)) return true;
+                if ((x - cx[i]) * (x - cx[i]) + (y - top[i]) * (y - top[i]) < 0.12f * 0.12f) return true; // tip balls
+            }
+            return false;
+        });
+        Drips = MakeSS(128, (x, y) =>
+        {
+            // slime cap with three drips; drawn stretched (wide and flat)
+            if (Mathf.Abs(x) < 0.97f && y < 0.95f && y > 0.1f + 0.08f * Mathf.Sin(x * 9f)) return true;
+            float[] cx = { -0.55f, 0.05f, 0.55f }, end = { -0.45f, -0.75f, -0.3f };
+            const float hw = 0.12f;
+            for (int i = 0; i < 3; i++)
+            {
+                if (Mathf.Abs(x - cx[i]) < hw && y > end[i] && y < 0.3f) return true;
+                float dx = (x - cx[i]) / hw, dy = (y - end[i]) / (hw * 2.3f);
+                if (dx * dx + dy * dy < 1f) return true;
+            }
+            return false;
+        });
         Bg = MakeBg();
         Rounded = MakeRounded(96, 36);
         RoundedSmall = MakeRounded(48, 16);
+    }
+
+    // anti-aliased mask from an inside/outside test (4x4 supersampling)
+    static Sprite MakeSS(int size, System.Func<float, float, bool> inside)
+    {
+        float px = 2f / size;
+        return Make(size, (x, y) =>
+        {
+            int c = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++)
+                    if (inside(x + (sx - 1.5f) * px * 0.25f, y + (sy - 1.5f) * px * 0.25f)) c++;
+            return new Color(1, 1, 1, c / 16f);
+        }, size);
+    }
+
+    // signed distance to a 5-point star (Inigo Quilez)
+    static float SdStar5(float x, float y, float r, float rf)
+    {
+        const float k1x = 0.809016994f, k1y = -0.587785252f;
+        const float k2x = -k1x, k2y = k1y;
+        x = Mathf.Abs(x);
+        float d1 = Mathf.Max(k1x * x + k1y * y, 0f); x -= 2f * d1 * k1x; y -= 2f * d1 * k1y;
+        float d2 = Mathf.Max(k2x * x + k2y * y, 0f); x -= 2f * d2 * k2x; y -= 2f * d2 * k2y;
+        x = Mathf.Abs(x);
+        y -= r;
+        float bax = rf * -k1y, bay = rf * k1x - 1f;
+        float h = Mathf.Clamp((x * bax + y * bay) / (bax * bax + bay * bay), 0f, r);
+        float dx = x - bax * h, dy = y - bay * h;
+        return Mathf.Sqrt(dx * dx + dy * dy) * Mathf.Sign(y * bax - x * bay);
     }
 
     static float Disc(float x, float y, float r)

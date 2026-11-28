@@ -7,6 +7,26 @@ public static class Meta
     public static int Battle = 1;
     public static readonly int[] Level = new int[3];
 
+    // Stars: 1-3 per won battle (one per heart left), spent on cannon skins.
+    public static int Stars;
+    public static int Skin;
+    public static readonly bool[] Owned = { true, false, false, false };
+
+    public struct SkinDef
+    {
+        public Color Body, Barrel, Accent, Bullet, Glow;
+        public int Cost, Emblem; // emblem: 0 star, 1 flame, 2 slime, 3 crown
+        public SkinDef(Color body, Color barrel, Color accent, Color bullet, Color glow, int cost, int emblem)
+        { Body = body; Barrel = barrel; Accent = accent; Bullet = bullet; Glow = glow; Cost = cost; Emblem = emblem; }
+    }
+    public static readonly SkinDef[] Skins =
+    {
+        new SkinDef(Art.Hex("2F63F0"), Art.Hex("4F8DFF"), Art.Hex("5B8CFF"), Art.Hex("FFF1B8"), Art.Hex("FFCC4D"), 0, 0), // classic
+        new SkinDef(Art.Hex("E8372A"), Art.Hex("FF7A1A"), Art.Hex("FFA02E"), Art.Hex("FFD27A"), Art.Hex("FF6A2A"), 3, 1), // flame
+        new SkinDef(Art.Hex("2DB84A"), Art.Hex("4CD964"), Art.Hex("B6F03C"), Art.Hex("D9FFB0"), Art.Hex("4CFF7A"), 6, 2), // toxic
+        new SkinDef(Art.Hex("F2A900"), Art.Hex("FFC93C"), Art.Hex("FFD23F"), Color.white, Art.Hex("FFE27A"), 9, 3),        // gold
+    };
+
     public static readonly Color[] Colors = { Art.Hex("FF5E62"), Art.Hex("FFB627"), Art.Hex("37D6A0") };
 
     public static float Damage => 1f + 0.5f * Level[0];

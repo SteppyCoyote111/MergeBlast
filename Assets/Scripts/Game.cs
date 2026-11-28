@@ -23,8 +23,14 @@ public class Game : MonoBehaviour
     CanvasGroup _start, _hud, _results, _meta, _pause;
 
     // shared total-coins pill (start / results / meta)
-    RectTransform _totalPill, _totalIcon;
-    TextMeshProUGUI _totalText;
+    RectTransform _totalPill, _totalIcon, _starPill, _starIcon;
+    TextMeshProUGUI _totalText, _starText;
+
+    // Skins shop (spend stars)
+    CanvasGroup _skins;
+    class SkinRow { public RectTransform Root; public Btn Btn; public Image Star, Frame, Bg; }
+    readonly SkinRow[] _skinRows = new SkinRow[4];
+    bool _skinsOpen;
     int _shownTotal;
 
     // HUD
@@ -37,7 +43,10 @@ public class Game : MonoBehaviour
     float _shownProgress, _ghostProgress;
 
     // Results
-    TextMeshProUGUI _resTitle, _resSub, _resReward, _resBonus;
+    TextMeshProUGUI _resTitle, _resSub, _resReward;
+    readonly Image[] _resStars = new Image[3];
+    int _stars;
+    static readonly Color StarOff = new Color(1, 1, 1, 0.15f);
     TextMeshProUGUI[] _resStats = new TextMeshProUGUI[4];
     RectTransform _resPanel, _resRewardIcon, _resTitleRt;
     Btn _collectBtn, _retryBtn;
@@ -53,7 +62,7 @@ public class Game : MonoBehaviour
     // Pause / settings
     TextMeshProUGUI _pauseTitle, _pauseWarn;
     RectTransform _pauseBg;
-    Btn _resumeBtn, _menuBtn, _musicBtn, _soundBtn, _ruBtn, _enBtn;
+    Btn _resumeBtn, _menuBtn, _musicBtn, _soundBtn, _vibroBtn, _ruBtn, _enBtn;
     bool _pauseOpen, _pauseFromStart;
     static readonly Color Off = new Color32(0x5B, 0x54, 0x80, 0xFF);
 
@@ -84,8 +93,8 @@ public class Game : MonoBehaviour
         _battle = new GameObject("Battle").AddComponent<Battle>();
         _battle.OnCoins += OnBattleCoins;
         _battle.OnHearts += OnHearts;
-        _battle.OnMerge += (p, v, m) => FlashBar();
-        _battle.OnFirstBomb += ShowBombHint;
+        _battle.OnMerge += (p, v) => FlashBar();
+        _battle.OnFirstSlow += ShowBombHint;
         _battle.OnEnd += OnBattleEnd;
 
         BuildUI();
@@ -127,7 +136,10 @@ public class Game : MonoBehaviour
         _meta = Screen_("Meta"); BuildMeta();
 
         // total coins pill lives above screens
+        _skins = Screen_("Skins"); BuildSkins();
         _totalPill = CoinPill(_root, new Vector2(-180, -90), out _totalText, out _totalIcon);
+        _starPill = CoinPill(_root, new Vector2(-500, -90), out _starText, out _starIcon);
+        var starImg = _starIcon.GetComponent<Image>(); starImg.sprite = Art.Star; starImg.color = Art.Gold;
         _pause = Screen_("Pause"); BuildPause();
         _flyLayer = Stretch(_root, "Fly");
     }
@@ -164,7 +176,8 @@ public class Game : MonoBehaviour
         _vignette = Img(Stretch(t, "vignette"), Art.Pixel, new Color(1, 0.2f, 0.3f, 0));
         for (int i = 0; i < 3; i++)
         {
-            var h = Img(Rect(t, "heart", new Vector2(0, 1), new Vector2(0, 1), new Vector2(80 + i * 92, -90), new Vector2(84, 84)), Art.Heart, Art.Red);
+            var h = Img(Rect(t, "heart", new Vector2(0, 1), new Vector2(0, 1), new Vector2(84 + i * 98, -90), new Vector2(92, 92)), Art.Heart, Color.white);
+            h.preserveAspect = true;
             _hearts.Add(h);
         }
         CoinPill(t, new Vector2(-300, -90), out _hudCoins, out _hudIcon);
@@ -188,7 +201,7 @@ public class Game : MonoBehaviour
 
         _hint = L.Bind(Txt(t, "", 58, Color.white, new Vector2(0, -300), new Vector2(1000, 100)), "hint");
         _hint.rectTransform.anchorMin = _hint.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        _bombHint = L.Bind(Txt(t, "", 52, Art.Hex("FFB15C"), new Vector2(0, 200), new Vector2(1000, 100)), "bomb_hint");
+        _bombHint = L.Bind(Txt(t, "", 52, Art.Hex("FFB15C"), new Vector2(0, 200), new Vector2(1000, 100)), "slow_hint");
         _bombHint.gameObject.SetActive(false);
     }
 
@@ -214,7 +227,8 @@ public class Game : MonoBehaviour
         L.Bind(Txt(t, "", 40, new Color(1, 1, 1, 0.85f), new Vector2(0, 160), new Vector2(1000, 140), false), "tagline");
         var play = LBtn(t, "play", Art.Green, new Vector2(0, -380), new Vector2(620, 200), () => StartBattle(), 96);
         play.Root.GetComponent<PressFx>().Pulse = true;
-        LBtn(t, "upgrades", Art.Purple, new Vector2(0, -620), new Vector2(480, 130), GoMeta, 56);
+        LBtn(t, "upgrades", Art.Purple, new Vector2(-215, -620), new Vector2(400, 130), GoMeta, 52);
+        LBtn(t, "skins", Art.Blue, new Vector2(215, -620), new Vector2(400, 130), () => ShowSkins(true), 52);
         _startBattle = Txt(t, "", 44, new Color(1, 1, 1, 0.7f), new Vector2(0, -230), new Vector2(600, 70), false);
     }
 
@@ -242,7 +256,7 @@ public class Game : MonoBehaviour
 
         _resRewardIcon = Img(_resPanel, "rewardIcon", Art.Coin, Color.white, new Vector2(-150, -140), new Vector2(170, 170)).rectTransform;
         _resReward = Txt(_resPanel, "0", 130, Art.Gold, new Vector2(160, -140), new Vector2(400, 170), true, TextAlignmentOptions.Left);
-        _resBonus = L.Bind(Txt(_resPanel, "", 44, Art.Green, new Vector2(0, -265), new Vector2(800, 70)), "win_bonus");
+        for (int i = 0; i < 3; i++) _resStars[i] = Img(_resPanel, "star" + i, Art.Star, StarOff, new Vector2((i - 1) * 120, -262), new Vector2(100, 100));
 
         _collectBtn = LBtn(_resPanel, "collect", Art.Green, new Vector2(0, -390), new Vector2(640, 170), () => Collect(false), 80);
         _collectBtn.Root.GetComponent<PressFx>().Pulse = true;
@@ -299,20 +313,21 @@ public class Game : MonoBehaviour
         Img(title, Art.Rounded, Art.Blue, true);
         _pauseTitle = Txt(title, "", 88, Color.white, Vector2.zero, new Vector2(740, 140));
 
-        _musicBtn = ToggleRow(panel, 290, "music", () => L.SetMusic(!L.MusicOn));
-        _soundBtn = ToggleRow(panel, 145, "sound", () => L.SetSound(!L.SoundOn));
-        var row = SettingRow(panel, 0, "language");
+        _musicBtn = ToggleRow(panel, 320, "music", () => L.SetMusic(!L.MusicOn));
+        _soundBtn = ToggleRow(panel, 200, "sound", () => L.SetSound(!L.SoundOn));
+        _vibroBtn = ToggleRow(panel, 80, "vibro", () => L.SetVibro(!L.VibroOn));
+        var row = SettingRow(panel, -40, "language");
         _ruBtn = Button(row, "РУС", Art.Green, new Vector2(130, 0), new Vector2(160, 96), () => L.SetLang(true), 44);
         _enBtn = Button(row, "ENG", Art.Green, new Vector2(298, 0), new Vector2(160, 96), () => L.SetLang(false), 44);
 
-        _resumeBtn = Button(panel, "", Art.Green, new Vector2(0, -220), new Vector2(620, 160), () => SetPaused(false), 70);
-        _menuBtn = LBtn(panel, "main_menu", Art.Red, new Vector2(0, -390), new Vector2(560, 120), ExitToMenu, 50);
-        _pauseWarn = L.Bind(Txt(panel, "", 32, new Color(1, 1, 1, 0.6f), new Vector2(0, -500), new Vector2(800, 50), false), "menu_warn");
+        _resumeBtn = Button(panel, "", Art.Green, new Vector2(0, -215), new Vector2(620, 150), () => SetPaused(false), 70);
+        _menuBtn = LBtn(panel, "main_menu", Art.Red, new Vector2(0, -370), new Vector2(560, 110), ExitToMenu, 50);
+        _pauseWarn = L.Bind(Txt(panel, "", 32, new Color(1, 1, 1, 0.6f), new Vector2(0, -465), new Vector2(800, 50), false), "menu_warn");
     }
 
     RectTransform SettingRow(RectTransform panel, float y, string key)
     {
-        var row = Center(panel, "row_" + key, new Vector2(0, y), new Vector2(780, 120));
+        var row = Center(panel, "row_" + key, new Vector2(0, y), new Vector2(780, 108));
         Img(row, Art.RoundedSmall, new Color(0, 0, 0, 0.2f), true);
         L.Bind(Txt(row, "", 46, Color.white, new Vector2(-180, 0), new Vector2(360, 90), true, TextAlignmentOptions.Left), key);
         return row;
@@ -363,23 +378,30 @@ public class Game : MonoBehaviour
         }
     }
 
+    void SetPills(bool on)
+    {
+        _totalPill.gameObject.SetActive(on);
+        _starPill.gameObject.SetActive(on);
+        _starText.text = Meta.Stars.ToString();
+    }
+
     void GoStart()
     {
         _state = State.Start;
         _battle.Attract();
         _startBattle.text = L.F("battle", Meta.Battle);
-        _totalPill.gameObject.SetActive(true);
+        SetPills(true);
         Show(_start);
     }
 
     void StartBattle()
     {
         _state = State.Battle;
-        _totalPill.gameObject.SetActive(false);
+        SetPills(false);
         _shownBattleCoins = 0; _hudCoins.text = "0";
         _shownProgress = _ghostProgress = 0;
         _hudBattle.text = L.F("battle", Meta.Battle);
-        foreach (var h in _hearts) { h.color = Art.Red; h.rectTransform.localScale = Vector3.one; }
+        foreach (var h in _hearts) { h.color = Color.white; h.rectTransform.localScale = Vector3.one; }
         _hint.gameObject.SetActive(true);
         _bombHint.gameObject.SetActive(false);
         _battle.Begin();
@@ -393,7 +415,7 @@ public class Game : MonoBehaviour
     {
         _state = State.Meta;
         _battle.Attract();
-        _totalPill.gameObject.SetActive(true);
+        SetPills(true);
         _metaBattle.text = MetaNext();
         RefreshCards(false);
         Show(_meta);
@@ -406,6 +428,7 @@ public class Game : MonoBehaviour
         if (kb != null && kb.escapeKey.wasPressedThisFrame)
         {
             if (_pauseOpen) SetPaused(false);
+            else if (_skinsOpen) ShowSkins(false);
             else if (_state == State.Battle) SetPaused(true);
         }
 
@@ -479,11 +502,12 @@ public class Game : MonoBehaviour
         _resumeBtn.Label.text = L.T(_pauseFromStart ? "close" : "resume");
         SetToggle(_musicBtn, L.MusicOn);
         SetToggle(_soundBtn, L.SoundOn);
+        SetToggle(_vibroBtn, L.VibroOn);
         _ruBtn.SetColor(L.Ru ? Art.Green : Off);
         _enBtn.SetColor(L.Ru ? Off : Art.Green);
         _menuBtn.Root.gameObject.SetActive(!_pauseFromStart);
         _pauseWarn.gameObject.SetActive(!_pauseFromStart);
-        _pauseBg.sizeDelta = new Vector2(0, _pauseFromStart ? 950 : 1160);
+        _pauseBg.sizeDelta = new Vector2(0, _pauseFromStart ? 930 : 1160);
     }
 
     static void SetToggle(Btn b, bool on)
@@ -499,7 +523,149 @@ public class Game : MonoBehaviour
         _startBattle.text = L.F("battle", Meta.Battle);
         _metaBattle.text = MetaNext();
         RefreshCards(false);
+        RefreshSkins();
         Tween.Punch(_pause.transform.Find("panel"), 0.04f, 0.2f);
+    }
+
+    // ============================== SKINS ==============================
+
+    void BuildSkins()
+    {
+        var t = _skins.transform;
+        var dim = Img(Stretch(t, "dim"), Art.Pixel, new Color(0.05f, 0.02f, 0.15f, 0.78f));
+        dim.raycastTarget = true;
+        var dimBtn = dim.gameObject.AddComponent<UnityEngine.UI.Button>();
+        dimBtn.transition = Selectable.Transition.None;
+        dimBtn.onClick.AddListener(() => ShowSkins(false));
+
+        var panel = Center(t, "panel", Vector2.zero, new Vector2(900, 1200));
+        Img(Rect(panel, "sh", Vector2.zero, Vector2.one, new Vector2(-8, -26), new Vector2(8, -10)), Art.Rounded, new Color(0, 0, 0, 0.35f), true);
+        Img(Rect(panel, "rim", Vector2.zero, Vector2.one, new Vector2(-8, -8), new Vector2(8, 8)), Art.Rounded, Art.Hex("160F38"), true).raycastTarget = true;
+        Img(Rect(panel, "bg", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero), Art.Rounded, Art.Hex("3A2A9A"), true);
+        Img(Rect(panel, "inner", Vector2.zero, Vector2.one, new Vector2(22, 22), new Vector2(-22, -22)), Art.Rounded, Art.Hex("2A1E78"), true);
+
+        // title pill with stars on both sides
+        var title = Center(panel, "title", new Vector2(0, 505), new Vector2(620, 130));
+        Img(Rect(title, "rim", Vector2.zero, Vector2.one, new Vector2(-7, -7), new Vector2(7, 7)), Art.Rounded, Art.Hex("160F38"), true);
+        Img(Rect(title, "bg", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero), Art.Rounded, Art.Hex("2F7BFF"), true);
+        Img(Rect(title, "hi", new Vector2(0, 0.5f), Vector2.one, new Vector2(24, 0), new Vector2(-24, -10)), Art.Rounded, new Color(1, 1, 1, 0.2f), true);
+        L.Bind(Txt(title, "", 78, Color.white, Vector2.zero, new Vector2(440, 120)), "skins");
+        for (int k = -1; k <= 1; k += 2)
+        {
+            var so = Img(title, "starO", Art.Star5, Art.Hex("160F38"), new Vector2(k * 250, 4), new Vector2(104, 104));
+            so.rectTransform.localRotation = Quaternion.Euler(0, 0, -k * 12);
+            var st = Img(title, "star", Art.Star5, Art.Hex("FFD84A"), new Vector2(k * 250, 4), new Vector2(82, 82));
+            st.rectTransform.localRotation = Quaternion.Euler(0, 0, -k * 12);
+        }
+        // a few sparkles around the panel
+        Vector2[] sp = { new Vector2(-400, 430), new Vector2(395, 380), new Vector2(-405, -350), new Vector2(400, -470), new Vector2(-330, 560) };
+        foreach (var v in sp) Img(panel, "sparkle", Art.Star, new Color(0.85f, 0.8f, 1f, 0.55f), v, new Vector2(46, 46));
+
+        for (int i = 0; i < Meta.Skins.Length; i++)
+        {
+            int idx = i;
+            var sk = Meta.Skins[i];
+            var r = new SkinRow();
+            r.Root = Center(panel, "skin" + i, new Vector2(0, 330 - i * 185), new Vector2(800, 170));
+            r.Frame = Img(Rect(r.Root, "frame", Vector2.zero, Vector2.one, new Vector2(-8, -8), new Vector2(8, 8)), Art.Rounded, Art.Hex("FFD84A"), true);
+            r.Bg = Img(Rect(r.Root, "bg", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero), Art.Rounded, Art.Hex("4A31B8"), true);
+            // preview slot + tank drawn from the same blueprint as the battle cannon
+            var slot = Center(r.Root, "slot", new Vector2(-290, 0), new Vector2(190, 150));
+            Img(slot, Art.Rounded, Art.Hex("2A1C7A"), true);
+            var pv = Center(slot, "preview", new Vector2(0, 2), new Vector2(150, 150));
+            CannonArt.BuildUI(pv, sk, 84f);
+            L.Bind(Txt(r.Root, "", 50, Color.white, new Vector2(-40, 0), new Vector2(300, 90), true, TextAlignmentOptions.Left), "skin" + i);
+            r.Btn = Button(r.Root, "", Art.Hex("7A4BE8"), new Vector2(250, 0), new Vector2(260, 110), () => SkinAction(idx), 44);
+            r.Star = Img(r.Btn.Root.Find("body"), "star", Art.Star, Art.Hex("FFD84A"), new Vector2(-64, 0), new Vector2(62, 62));
+            _skinRows[i] = r;
+        }
+        LBtn(panel, "close", Art.Green, new Vector2(0, -455), new Vector2(560, 130), () => ShowSkins(false), 64);
+    }
+
+    void ShowSkins(bool open)
+    {
+        if (open == _skinsOpen) return;
+        _skinsOpen = open;
+        var g = _skins;
+        if (open)
+        {
+            RefreshSkins();
+            g.gameObject.SetActive(true);
+            g.alpha = 0; g.blocksRaycasts = g.interactable = true;
+            Tween.Fade(g, 1, 0.15f);
+            foreach (Transform c in g.transform) if (c.name != "dim") Tween.PopIn(c, 0.3f);
+        }
+        else
+        {
+            g.blocksRaycasts = g.interactable = false;
+            Tween.Fade(g, 0, 0.12f, () => { if (!_skinsOpen) g.gameObject.SetActive(false); });
+        }
+    }
+
+    void RefreshSkins()
+    {
+        for (int i = 0; i < _skinRows.Length; i++)
+        {
+            var r = _skinRows[i];
+            if (r == null) continue;
+            bool own = Meta.Owned[i], sel = Meta.Skin == i;
+            r.Star.gameObject.SetActive(!own);
+            r.Btn.Label.rectTransform.offsetMin = new Vector2(own ? 0 : 60, 0);
+            r.Btn.Root.GetComponent<PressFx>().Pulse = false;
+            r.Frame.gameObject.SetActive(sel);
+            r.Bg.color = sel ? Art.Hex("5A3CD0") : Art.Hex("4A31B8");
+            if (sel) { r.Btn.SetColor(Art.Hex("2F7BFF")); r.Btn.Label.text = L.T("selected"); }
+            else if (own) { r.Btn.SetColor(Art.Green); r.Btn.Label.text = L.T("select"); }
+            else
+            {
+                bool can = Meta.Stars >= Meta.Skins[i].Cost;
+                r.Btn.SetColor(can ? Art.Hex("8A4BF0") : Art.Hex("5B4A9E"));
+                r.Btn.Label.text = Meta.Skins[i].Cost.ToString();
+                r.Btn.Root.GetComponent<PressFx>().Pulse = can;
+            }
+        }
+        if (_starText) _starText.text = Meta.Stars.ToString();
+    }
+
+    void SkinAction(int i)
+    {
+        var r = _skinRows[i];
+        if (Meta.Owned[i])
+        {
+            if (Meta.Skin != i) { Meta.Skin = i; _battle.ApplySkin(); Tween.Punch(r.Root, 0.06f, 0.25f); }
+            RefreshSkins();
+            return;
+        }
+        int cost = Meta.Skins[i].Cost;
+        if (Meta.Stars < cost)
+        {
+            var rt = r.Btn.Root; var p0 = rt.anchoredPosition;
+            Tween.Run(0.3f, k => rt.anchoredPosition = p0 + Vector2.right * Mathf.Sin(k * 40f) * 14f * (1 - k), null, () => rt.anchoredPosition = p0);
+            Tween.Punch(_starPill, 0.15f, 0.2f);
+            return;
+        }
+        Meta.Stars -= cost;
+        Meta.Owned[i] = true;
+        Meta.Skin = i;
+        _battle.ApplySkin();
+        Sfx.I.Play(Sfx.I.Buy, 0.8f, 1.1f);
+        Haptics.Buzz(30);
+        Tween.Punch(r.Root, 0.1f, 0.3f);
+        Tween.Punch(_starPill, 0.2f, 0.25f);
+        Sparkles(_flyLayer.InverseTransformPoint(r.Btn.Root.position), Art.Gold);
+        RefreshSkins();
+    }
+
+    void Sparkles(Vector2 at, Color c)
+    {
+        for (int k = 0; k < 10; k++)
+        {
+            var s = Img(_flyLayer, "spark", Art.Star, c, at, new Vector2(60, 60));
+            var rt = s.rectTransform;
+            Vector2 dir = Random.insideUnitCircle.normalized * Random.Range(120f, 260f);
+            Tween.Run(0.55f, q => { if (!rt) return; rt.anchoredPosition = at + dir * Tween.OutCubic(q); rt.localScale = Vector3.one * (1 - q); rt.localRotation = Quaternion.Euler(0, 0, q * 360f); },
+                null, () => { if (rt) Destroy(rt.gameObject); });
+        }
     }
 
     // ============================== HUD EVENTS ==============================
@@ -524,9 +690,9 @@ public class Game : MonoBehaviour
         {
             bool alive = i < n;
             var h = _hearts[i];
-            if (alive && h.color != Art.Red)
+            if (alive && h.color != Color.white)
             {
-                h.color = Art.Red;
+                h.color = Color.white;
                 Tween.Punch(h.rectTransform, 0.8f, 0.45f);
             }
             if (!alive && h.color != Art.Hex("4A4270"))
@@ -557,9 +723,9 @@ public class Game : MonoBehaviour
         }
     }
 
-    void FlyCoin(Vector2 from, RectTransform target, float dur, System.Action arrive, float size = 64f)
+    void FlyCoin(Vector2 from, RectTransform target, float dur, System.Action arrive, float size = 64f, Sprite sprite = null, Color? tint = null)
     {
-        var img = Img(_flyLayer, "flycoin", Art.Coin, Color.white, Vector2.zero, new Vector2(size, size));
+        var img = Img(_flyLayer, "flycoin", sprite ? sprite : Art.Coin, tint ?? Color.white, Vector2.zero, new Vector2(size, size));
         var rt = img.rectTransform;
         rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = from;
@@ -582,6 +748,7 @@ public class Game : MonoBehaviour
         _state = State.Results;
         var s = _battle.S;
         _reward = s.Coins; // no win bonus: reward = coins earned in battle
+        _stars = win ? Mathf.Clamp(_battle.Hearts, 1, 3) : 0; // one star per heart left
         _collecting = false;
         _collectBtn.Button.interactable = _retryBtn.Button.interactable = true;
 
@@ -589,11 +756,11 @@ public class Game : MonoBehaviour
         _resTitleRt.GetComponent<Image>().color = win ? Art.Green : Art.Red;
         _resSub.text = win ? L.F("res_win", Meta.Battle, Mathf.RoundToInt(s.Time))
                            : L.F("res_lose", Mathf.RoundToInt(_battle.Progress * 100));
-        int[] vals = { s.Popped, s.Merges, s.Bombs, s.Biggest };
+        int[] vals = { s.Popped, s.Merges, s.Slows, s.Biggest };
         for (int i = 0; i < 4; i++) _resStats[i].text = "0";
         _resReward.text = "0";
-        _resBonus.gameObject.SetActive(false);
-        _totalPill.gameObject.SetActive(true);
+        foreach (var st in _resStars) { st.color = StarOff; st.rectTransform.localScale = Vector3.one; }
+        SetPills(true);
         _totalText.text = Meta.Coins.ToString();
         if (win) Meta.Battle++;
         Show(_results);
@@ -615,6 +782,19 @@ public class Game : MonoBehaviour
             Tween.Punch(_resRewardIcon, 0.3f, 0.3f);
             Tween.Punch(_resReward.transform, 0.35f, 0.3f);
             Sfx.I.Play(Sfx.I.Buy, 0.6f);
+            for (int i = 0; i < _stars; i++)
+            {
+                int si = i;
+                Tween.Delay(0.2f + si * 0.28f, () =>
+                {
+                    if (_state != State.Results || _collecting) return;
+                    var st = _resStars[si];
+                    st.color = Art.Gold;
+                    Tween.PopIn(st.transform, 0.35f);
+                    Sfx.I.Play(Sfx.I.Merge, 0.7f, 1.2f + si * 0.15f);
+                    Haptics.Buzz(20);
+                });
+            }
         }, 0.85f);
     }
 
@@ -627,6 +807,23 @@ public class Game : MonoBehaviour
         _resReward.text = reward.ToString();
         int start = Meta.Coins;
         Meta.Coins += reward;
+        int stars = _stars; _stars = 0;
+        int starStart = Meta.Stars;
+        Meta.Stars += stars;
+        for (int i = 0; i < stars; i++)
+        {
+            int si = i;
+            var st = _resStars[si];
+            st.color = Art.Gold;
+            Vector2 sf = _flyLayer.InverseTransformPoint(st.rectTransform.position);
+            st.color = StarOff;
+            FlyCoin(sf, _starIcon, 0.6f + si * 0.08f, () =>
+            {
+                _starText.text = (starStart + si + 1).ToString();
+                Tween.Punch(_starPill, 0.2f, 0.2f);
+                Sfx.I.Play(Sfx.I.Merge, 0.6f, 1.3f + si * 0.15f);
+            }, 100f, Art.Star, Art.Gold);
+        }
         int pieces = Mathf.Clamp(reward / 5, 3, 14);
         Vector2 from = _flyLayer.InverseTransformPoint(_resRewardIcon.position);
         int arrived = 0;
@@ -649,6 +846,7 @@ public class Game : MonoBehaviour
         {
             _shownTotal = Meta.Coins;
             _totalText.text = Meta.Coins.ToString();
+            _starText.text = Meta.Stars.ToString();
             if (retry) StartBattle(); else GoMeta();
         });
     }

@@ -8,7 +8,7 @@ public class Sfx : MonoBehaviour
     int _next;
     float _lastHit, _lastShot;
 
-    public AudioClip Shot, Hit, Pop, Merge, Boom, Coin, Buy, Hurt, Win, Lose, Click, Whoosh;
+    public AudioClip Shot, Hit, Pop, Merge, Boom, Coin, Buy, Hurt, Win, Lose, Click, Whoosh, Zap;
 
     const int SR = 44100;
 
@@ -31,6 +31,7 @@ public class Sfx : MonoBehaviour
         _music = gameObject.AddComponent<AudioSource>();
         _music.loop = true; _music.playOnAwake = false; _music.volume = 0f;
         _music.clip = GenMusic(); _music.Play();
+        Zap = Gen(0.4f, (t, k) => (Noise() * 0.55f * (Mathf.Sin(t * 170f) > 0f ? 1f : 0.25f) + Sq(t, Mathf.Lerp(1900, 260, k)) * 0.35f) * Mathf.Pow(1 - k, 1.4f) * 0.7f);
         Whoosh = Gen(0.3f, (t, k) => LowNoise(0.5f - k * 0.4f) * Mathf.Sin(k * Mathf.PI) * 0.35f);
     }
 

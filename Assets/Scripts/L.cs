@@ -7,7 +7,7 @@ using UnityEngine;
 public static class L
 {
     public static bool Ru = true;
-    public static bool MusicOn = true, SoundOn = true;
+    public static bool MusicOn = true, SoundOn = true, VibroOn = true;
     public static event Action Changed;
 
     static readonly Dictionary<string, string[]> D = new Dictionary<string, string[]>
@@ -17,16 +17,15 @@ public static class L
         { "tagline", new[] { "Одинаковые числа сливаются в шар побольше.\nРазбей их, пока они не добрались до тебя!", "Equal numbers merge into a bigger ball.\nBreak them before they reach you!" } },
         { "battle", new[] { "БОЙ {0}", "BATTLE {0}" } },
         { "hint", new[] { "ЗАЖМИ И ВЕДИ, ЧТОБЫ СТРЕЛЯТЬ", "HOLD & DRAG TO SHOOT" } },
-        { "bomb_hint", new[] { "СЛЕЙ ШАРЫ У БОМБЫ = БУМ!", "MERGE INTO THE BOMB = BOOM!" } },
+        { "slow_hint", new[] { "РАЗБЕЙ ЛЕДЯНОЙ ШАР — ВСЁ ЗАМЕДЛИТСЯ!", "BREAK THE ICE BALL TO SLOW EVERYTHING!" } },
         { "victory", new[] { "ПОБЕДА!", "VICTORY!" } },
         { "defeat", new[] { "ПОРАЖЕНИЕ", "DEFEAT" } },
         { "res_win", new[] { "Бой {0} пройден за {1} с", "Battle {0} cleared in {1}s" } },
         { "res_lose", new[] { "Волна пройдена на {0}% — монеты твои!", "Wave {0}% cleared - coins are yours!" } },
         { "stat0", new[] { "Шаров разбито", "Balls popped" } },
         { "stat1", new[] { "Слияний", "Merges" } },
-        { "stat2", new[] { "Взрывов бомб", "Bomb blasts" } },
+        { "stat2", new[] { "Замедлений", "Slow-mos" } },
         { "stat3", new[] { "Самый большой шар", "Biggest ball" } },
-        { "win_bonus", new[] { "БОНУС ЗА ПОБЕДУ +50%", "WIN BONUS +50%" } },
         { "collect", new[] { "ЗАБРАТЬ", "COLLECT" } },
         { "again", new[] { "ЕЩЁ БОЙ", "FIGHT AGAIN" } },
         { "up_name0", new[] { "УРОН", "DAMAGE" } },
@@ -52,9 +51,17 @@ public static class L
         { "main_menu", new[] { "В ГЛАВНОЕ МЕНЮ", "MAIN MENU" } },
         { "menu_warn", new[] { "Монеты за этот бой не сохранятся", "Coins from this battle won't be kept" } },
         { "fx_merge", new[] { "СЛИЯНИЕ!", "MERGE!" } },
-        { "fx_boom", new[] { "БУМ!", "BOOM!" } },
         { "fx_heart", new[] { "+1 ЖИЗНЬ", "+1 LIFE" } },
-        { "fx_boom2", new[] { "БУМ! x2 МОНЕТ", "BOOM! x2 COINS" } },
+        { "fx_slow", new[] { "ЗАМЕДЛЕНИЕ!", "SLOW-MO!" } },
+        { "fx_turbo", new[] { "ТУРБО!", "TURBO!" } },
+        { "vibro", new[] { "ВИБРАЦИЯ", "VIBRATION" } },
+        { "skins", new[] { "СКИНЫ", "SKINS" } },
+        { "skin0", new[] { "КЛАССИКА", "CLASSIC" } },
+        { "skin1", new[] { "ПЛАМЯ", "FLAME" } },
+        { "skin2", new[] { "ТОКСИК", "TOXIC" } },
+        { "skin3", new[] { "ЗОЛОТО", "GOLD" } },
+        { "select", new[] { "ВЫБРАТЬ", "SELECT" } },
+        { "selected", new[] { "ВЫБРАН", "EQUIPPED" } },
     };
 
     struct Bound { public TMP_Text Text; public string Key; }
@@ -78,6 +85,7 @@ public static class L
         Ru = PlayerPrefs.GetInt("lang", 0) == 0; // Russian by default
         MusicOn = PlayerPrefs.GetInt("music", 1) == 1;
         SoundOn = PlayerPrefs.GetInt("sound", 1) == 1;
+        VibroOn = PlayerPrefs.GetInt("vibro", 1) == 1;
     }
 
     static void Save()
@@ -85,6 +93,7 @@ public static class L
         PlayerPrefs.SetInt("lang", Ru ? 0 : 1);
         PlayerPrefs.SetInt("music", MusicOn ? 1 : 0);
         PlayerPrefs.SetInt("sound", SoundOn ? 1 : 0);
+        PlayerPrefs.SetInt("vibro", VibroOn ? 1 : 0);
         PlayerPrefs.Save();
     }
 
@@ -96,4 +105,5 @@ public static class L
     }
     public static void SetMusic(bool on) { MusicOn = on; Save(); Changed?.Invoke(); }
     public static void SetSound(bool on) { SoundOn = on; Save(); Changed?.Invoke(); }
+    public static void SetVibro(bool on) { VibroOn = on; Save(); Changed?.Invoke(); if (on) Haptics.Buzz(40); }
 }

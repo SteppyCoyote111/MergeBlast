@@ -4,31 +4,35 @@ using UnityEngine.Rendering;
 
 public class Ball
 {
-    public int Value;          // 2,4,8... (or 0 for bomb)
-    public int Mult = 1;       // coin multiplier gained through merges
+    public int Value;          // 2,4,8...
     public float Hp, MaxHp;
     public float R;
     public Vector2 Pos, Vel;
     public float MergeCd;      // can't merge while > 0
-    public float Hot;          // freshly merged: ignites bombs
-    public bool IsBomb;
+    public bool IsSlow;        // ice ball: when broken, slows every ball on screen
+    public float Slow;         // > 0 while this ball is slowed down
+    public bool Super;         // born from a merge: breaking it gives the cannon a turbo burst
     public bool Alive = true;
-    public bool Decor;
-    public bool Entering;     // sliding in from off-screen: walls ignored         // attract-mode ball on start screen
+    public bool Decor;         // attract-mode ball on start screen
+
+    public static readonly Color SlowColor = new Color32(0xA8, 0xE6, 0xFF, 0xFF);
+    static readonly Color SlowBase = new Color32(0x24, 0x50, 0x7A, 0xFF);
 
     public GameObject Go;
     Transform _body;
-    SpriteRenderer _base, _core, _shine, _ring, _glow, _fuse, _spark;
-    TextMeshPro _label, _multLabel;
+    SpriteRenderer _base, _core, _shine, _ring, _glow;
+    SpriteRenderer[] _sparks;
+    TextMeshPro _label;
     float _flash, _squash, _punch, _t;
     static int _order;
 
     public static float RadiusFor(int v) => 0.42f + 0.16f * Art.Log2(v);
+    public static float HpFor(int v, float hpScale) => Mathf.Max(1f, Mathf.Round(v * 0.35f * hpScale));
 
-    public Ball(int value, bool bomb, Transform parent)
+    public Ball(int value, Transform parent, bool ice = false)
     {
-        IsBomb = bomb;
-        Go = new GameObject(bomb ? "Bomb" : "Ball");
+        IsSlow = ice;
+        Go = new GameObject(ice ? "Ice" : "Ball");
         Go.transform.SetParent(parent, false);
         var sg = Go.AddComponent<SortingGroup>();
         sg.sortingOrder = 10 + (_order++ % 500);
@@ -46,15 +50,10 @@ public class Ball
         _shine.transform.localScale = new Vector3(0.32f, 0.22f, 1);
         _shine.transform.localRotation = Quaternion.Euler(0, 0, 35);
 
-        if (bomb)
+        if (ice)
         {
-            _fuse = Art.SR("fuse", Art.Capsule, Art.Hex("8A6A4A"), 0, _body);
-            _fuse.transform.localPosition = new Vector3(0.18f, 0.5f, 0);
-            _fuse.transform.localScale = new Vector3(0.35f, 0.3f, 1);
-            _fuse.transform.localRotation = Quaternion.Euler(0, 0, -30);
-            _spark = Art.SR("spark", Art.Star, Art.Hex("FFB627"), 6, _body);
-            _spark.transform.localPosition = new Vector3(0.28f, 0.66f, 0);
-            _core.enabled = false;
+            _sparks = new SpriteRenderer[3];
+            for (int i = 0; i < 3; i++) _sparks[i] = Art.SR("spark", Art.Star, Color.white, 6, _body);
         }
 
         var lg = new GameObject("label");
@@ -67,57 +66,29 @@ public class Ball
         if (Fx.TextMat) _label.fontSharedMaterial = Fx.TextMat;
         _label.GetComponent<MeshRenderer>().sortingOrder = 8;
 
-        var mg = new GameObject("mult");
-        mg.transform.SetParent(Go.transform, false);
-        _multLabel = mg.AddComponent<TextMeshPro>();
-        _multLabel.alignment = TextAlignmentOptions.Center;
-        _multLabel.fontStyle = FontStyles.Bold;
-        _multLabel.textWrappingMode = TextWrappingModes.NoWrap;
-        _multLabel.color = Art.Gold;
-        if (Fx.TextMat) _multLabel.fontSharedMaterial = Fx.TextMat;
-        _multLabel.GetComponent<MeshRenderer>().sortingOrder = 9;
-
-        SetValue(bomb ? 0 : value, 1f);
+        SetValue(value, 1f);
     }
 
     public void SetValue(int v, float hpScale)
     {
         Value = v;
-        if (IsBomb)
-        {
-            R = 0.75f;
-            _base.color = Art.Hex("34324A");
-            _label.text = "";
-            MaxHp = Hp = 1;
-        }
-        else
-        {
-            R = RadiusFor(v);
-            MaxHp = Hp = HpFor(v, hpScale);
-            var c = Art.ForValue(v);
-            _base.color = Color.Lerp(c, Art.Navy, 0.45f);
-            _core.color = c;
-            _label.text = v.ToString();
-            _label.fontSize = v >= 1000 ? 4.2f : v >= 100 ? 5.2f : 6.4f;
-        }
+        R = RadiusFor(v);
+        MaxHp = Hp = HpFor(v, hpScale);
+        _label.text = v.ToString();
+        _label.fontSize = v >= 1000 ? 4.2f : v >= 100 ? 5.2f : 6.4f;
         Go.transform.localScale = Vector3.one * (R * 2f);
-        _label.transform.localScale = Vector3.one / 1f * 0.5f;
+        _label.transform.localScale = Vector3.one * 0.5f;
         _label.rectTransform.sizeDelta = new Vector2(4, 2);
-        _multLabel.fontSize = 6f;
-        _multLabel.transform.localPosition = new Vector3(0, -0.24f, 0);
-        _multLabel.transform.localScale = Vector3.one * 0.32f;
-        _multLabel.rectTransform.sizeDelta = new Vector2(4, 2);
-        RefreshMult();
+        RefreshLook();
     }
 
-    public static float HpFor(int v, float hpScale) => Mathf.Max(1f, Mathf.Round(v * 0.35f * hpScale));
+    Color CoreColor => IsSlow ? SlowColor : Art.ForValue(Value);
+    Color BaseColor => IsSlow ? SlowBase : Color.Lerp(Art.ForValue(Value), Art.Navy, 0.45f);
 
-    public void RefreshMult()
+    public void RefreshLook()
     {
-        bool m = Mult > 1 && !IsBomb;
-        _ring.enabled = m;
-        _multLabel.text = m ? "x" + Mult : "";
-        _label.transform.localPosition = new Vector3(0, m ? 0.08f : 0f, 0);
+        _ring.enabled = Super || IsSlow;
+        _ring.color = IsSlow ? SlowColor : Art.Gold;
     }
 
     public void OnHit() { _flash = 0.07f; _punch = 1f; }
@@ -136,35 +107,34 @@ public class Ball
         _body.localScale = new Vector3(1f + sq + pu, 1f - sq + pu, 1f);
         _body.localPosition = new Vector3(0, -sq * 0.5f, 0);
 
-        if (IsBomb)
-        {
-            float flick = 0.7f + 0.3f * Mathf.Sin(_t * 40f) * Mathf.Sin(_t * 13f);
-            _spark.transform.localScale = Vector3.one * (0.35f + 0.15f * flick);
-            _spark.transform.localRotation = Quaternion.Euler(0, 0, _t * 400f);
-            float pulse = 0.5f + 0.5f * Mathf.Sin(_t * 6f);
-            _glow.color = new Color(1f, 0.35f, 0.2f, 0.25f + 0.2f * pulse);
-            _base.color = _flash > 0 ? Color.white : Art.Hex("34324A");
-            return;
-        }
-
         float frac = Mathf.Clamp01(Hp / MaxHp);
         _core.transform.localScale = Vector3.one * Mathf.Lerp(0.35f, 0.86f, Mathf.Sqrt(frac));
-        var c = Art.ForValue(Value);
-        _core.color = _flash > 0 ? Color.white : c;
-        _base.color = _flash > 0 ? Color.white : Color.Lerp(c, Art.Navy, 0.45f);
+        _core.color = _flash > 0 ? Color.white : CoreColor;
+        _base.color = _flash > 0 ? Color.white : BaseColor;
+        if (Slow > 0 && !IsSlow && _flash <= 0) // frosted while slowed
+        {
+            _base.color = Color.Lerp(_base.color, SlowColor, 0.7f);
+            _core.color = Color.Lerp(_core.color, SlowColor, 0.4f);
+        }
 
-        // hot (freshly merged) or multiplied balls glow
-        if (Hot > 0)
+        if (IsSlow)
         {
-            float p = 0.5f + 0.5f * Mathf.Sin(_t * 30f);
-            _glow.color = new Color(1f, 0.85f, 0.3f, 0.35f + 0.35f * p * Mathf.Clamp01(Hot));
+            // calm icy pulse + slowly orbiting snowflakes
+            float fl = 0.5f + 0.5f * Mathf.Sin(_t * 3f);
+            _glow.color = new Color(0.65f, 0.9f, 1f, 0.35f + 0.2f * fl);
+            for (int i = 0; i < _sparks.Length; i++)
+            {
+                float a = (_t * 90f + i * 120f) * Mathf.Deg2Rad;
+                var st = _sparks[i].transform;
+                st.localPosition = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0) * 0.52f;
+                st.localScale = Vector3.one * (0.2f + 0.1f * fl);
+                st.localRotation = Quaternion.Euler(0, 0, _t * 120f);
+            }
         }
-        else if (Mult > 1)
-        {
-            _glow.color = new Color(1f, 0.8f, 0.25f, 0.18f + 0.06f * Mathf.Sin(_t * 4f));
-        }
+        else if (Slow > 0) _glow.color = new Color(0.65f, 0.9f, 1f, 0.45f + 0.1f * Mathf.Sin(_t * 4f));
+        else if (Super) _glow.color = new Color(1f, 0.8f, 0.25f, 0.28f + 0.1f * Mathf.Sin(_t * 5f));
         else _glow.color = new Color(1, 1, 1, 0);
-        if (_ring.enabled) _ring.transform.localRotation = Quaternion.Euler(0, 0, _t * 60f);
+        if (_ring.enabled) _ring.transform.localRotation = Quaternion.Euler(0, 0, _t * (IsSlow ? -120f : 60f));
     }
 
     public void Destroy()
